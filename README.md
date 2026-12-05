@@ -1,7 +1,7 @@
 # SevenEndpointSecurity
 
 - SevenEndpointSecurity 是一个运行于 Windows 用户态、结合 EPP 与 EDR 能力的开源终端安全项目。
-- 所需环境：Windows10/11 x64，管理员权限，Webview运行时
+- 所需环境：Windows10/11 x64，管理员权限，Webview运行库
 
 ## 注意事项
 
