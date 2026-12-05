@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SevenEndpointSecurity</title>
+<style>
+/* SevenEndpointSecurity UI module -- style only. Palette/structure follow the reference
+   concept (dark caption + icon rail with sliding indicator, white panels, #0066cc accent). */
+:root{
+  --primary:#0066cc; --primary-hover:#0052a3; --primary-soft:#f0f7ff;
+  --bg-app:#f0f2f5; --bg-panel:#ffffff; --bg-sidebar:#1e1e1e; --bg-hover:#2a2a2a;
+  --text-main:#1a1a1a; --text-secondary:#666666; --text-sidebar:#a0a0a0;
+  --border-color:#e0e0e0; --success:#107c10; --success-soft:#e6f4ea;
+  --warning:#d83b01; --warning-soft:#fce8e6; --danger:#c42b1c; --danger-soft:#fde7e4;
+  --info-soft:#eff4ff; --transition-speed:.3s; --edge:6px;
+}
+*{margin:0;padding:0;box-sizing:border-box;
+  font-family:"Segoe UI Variable Text","Segoe UI Variable","Segoe UI","Microsoft YaHei UI",sans-serif}
+html,body{height:100%;overflow:hidden;background:var(--bg-sidebar)}
+body{color:var(--text-main);font-size:14px;-webkit-user-select:none;user-select:none}
+h1,h2,h3,.status-title,.stat-value{font-family:"Segoe UI Variable Display","Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif}
+button,select{font:inherit;color:inherit}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-thumb{background:#ccc;border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:#aaa}
+.selectable,.selectable *{-webkit-user-select:text;user-select:text}
+
+/* ===== window shell ===== */
+.app-window{width:100%;height:100vh;display:flex;flex-direction:column;overflow:hidden;background:var(--bg-app)}
+.title-bar{height:38px;flex:none;background:var(--bg-sidebar);display:flex;align-items:center;padding-left:16px;
+  border-bottom:1px solid #333;-webkit-app-region:no-drag}
+.logo-text{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:#fff}
+.logo-text img{width:16px;height:16px;display:block}
+.logo-icon{width:14px;height:14px;background:var(--primary);border-radius:2px}
+.title-bar{-webkit-app-region:drag;app-region:drag}
+.title-bar .wc,.title-bar .conn{-webkit-app-region:no-drag;app-region:no-drag}
+.conn{margin-left:auto;margin-right:18px;display:flex;align-items:center;gap:7px;color:var(--text-sidebar);font-size:12px}
+.conn i{width:9px;height:9px;border-radius:50%;background:var(--success);display:inline-block;transition:background .3s}
+.conn.off i{background:var(--warning)}
+.window-controls{display:flex;height:100%;flex:none}
+.wc{width:46px;height:100%;border:none;background:transparent;display:flex;align-items:center;justify-content:center;
+  cursor:default;transition:background .12s ease}
+.wc:hover{background:rgba(255,255,255,.09)}
+.wc.close:hover{background:var(--warning)}
+.wc svg{width:10px;height:10px;fill:none;stroke:#fff;stroke-width:1;shape-rendering:crispEdges}
+.wc:active{background:rgba(255,255,255,.16)}
+.wc.close:active{background:#b5341a}
+body.maximized .wc.max .i-max{display:none}
+body:not(.maximized) .wc.max .i-restore{display:none}
+
+.main-layout{display:flex;flex:1;min-height:0;overflow:hidden;height:calc(100vh - 38px)}
+.sidebar{width:80px;flex:none;background:var(--bg-sidebar);display:flex;flex-direction:column;align-items:center;
+  padding-top:15px;position:relative;z-index:10}
+.nav-indicator{position:absolute;top:0;left:0;width:100%;height:60px;background:var(--bg-hover);
+  border-left:3px solid var(--primary);transition:transform .4s cubic-bezier(.25,1,.5,1);pointer-events:none;z-index:1}
+.nav-item{position:relative;z-index:2;width:100%;height:60px;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:6px;color:var(--text-sidebar);cursor:pointer;transition:color var(--transition-speed)}
+.nav-item:hover{color:#fff}
+.nav-item.active{color:var(--primary)}
+.nav-item svg{width:22px;height:22px;fill:currentColor}
+.nav-label{font-size:11px;font-weight:500;line-height:1}
+.nav-item.wide .nav-label{font-size:10px}
+.sidefoot{margin-top:auto;padding:12px 6px;color:#6b6b6b;font-size:10px;line-height:1.6;text-align:center}
+
+.content-wrapper{flex:1;min-width:0;min-height:0;height:100%;overflow:hidden;position:relative;background:var(--bg-app)}
+.pages-container{display:flex;flex-direction:column;height:800%;width:100%;
+  transition:transform .4s cubic-bezier(.25,1,.5,1)}
+.page{width:100%;height:12.5%;padding:24px;display:flex;flex-direction:column;gap:20px;overflow-y:auto;overflow-x:auto}
+
+/* native resize cursors (the WebView owns the mouse, so edges are page-drawn) */
+.rz{position:fixed;z-index:40;display:block}
+.rz.n{top:0;left:var(--edge);right:var(--edge);height:var(--edge);cursor:ns-resize}
+.rz.s{bottom:0;left:var(--edge);right:var(--edge);height:var(--edge);cursor:ns-resize}
+.rz.w{top:var(--edge);bottom:var(--edge);left:0;width:var(--edge);cursor:ew-resize}
+.rz.e{top:var(--edge);bottom:var(--edge);right:0;width:var(--edge);cursor:ew-resize}
+.rz.nw{top:0;left:0;width:14px;height:14px;cursor:nwse-resize}
+.rz.ne{top:0;right:0;width:14px;height:14px;cursor:nesw-resize}
+.rz.sw{bottom:0;left:0;width:14px;height:14px;cursor:nesw-resize}
+.rz.se{bottom:0;right:0;width:14px;height:14px;cursor:nwse-resize}
+body.maximized .rz{display:none}
+
+/* ===== shared components ===== */
+.page-header{font-size:20px;font-weight:600;color:var(--text-main);flex-shrink:0}
+.sub{font-size:12.5px;color:var(--text-secondary);margin-top:4px}
+.panel{background:var(--bg-panel);border:1px solid var(--border-color);border-radius:8px;padding:20px;
+  display:flex;flex-direction:column;min-height:0}
+.panel.flush{padding:0;overflow:hidden}
+.panel-title{font-size:15px;font-weight:600;color:var(--text-main);margin-bottom:14px;display:flex;
+  align-items:center;justify-content:space-between;gap:12px}
+.panel-title small{font-size:12px;color:var(--text-secondary);font-weight:400}
+.grow{flex:1}
+.list{list-style:none;overflow-y:auto;flex:1;padding-right:5px}
+.empty{padding:34px;text-align:center;color:var(--text-secondary);font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{color:var(--text-secondary);font-weight:600;text-align:left;padding:10px 16px;border-bottom:1px solid var(--border-color);
+  background:#f8f9fa;position:sticky;top:0;z-index:1}
+td{padding:9px 16px;border-bottom:1px solid var(--border-color);word-break:break-all;vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tbody tr{transition:background .15s}
+tbody tr:hover{background:#f7f9fc}
+.table-wrap{overflow:auto;flex:1;min-height:0}
+.pill{display:inline-block;padding:2px 9px;border-radius:10px;font-size:11px;font-weight:600;white-space:nowrap}
+.pill.term{background:var(--danger-soft);color:var(--danger)}
+.pill.quar{background:var(--warning-soft);color:var(--warning)}
+.pill.ok{background:var(--success-soft);color:var(--success)}
+.pill.exit{background:#ececec;color:var(--text-secondary)}
+.btn{border:1px solid var(--border-color);background:#fff;border-radius:6px;padding:5px 13px;font-size:12.5px;
+  cursor:pointer;color:var(--primary);transition:background .15s,border-color .15s;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{background:var(--primary-soft);border-color:#b9d6f5}
+.btn:disabled{opacity:.55;cursor:default}
+.btn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.btn.busy span{display:none}
+.btn.busy svg{animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ===== dashboard: status panel ===== */
+.status-panel{background:var(--bg-panel);border:1px solid var(--border-color);border-radius:8px;padding:26px 24px;
+  display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:170px;flex:none;overflow:hidden}
+.status-left{display:flex;align-items:center;gap:20px;min-width:0}
+.check-icon{width:64px;height:64px;flex:none;fill:var(--success)}
+.check-icon.warn{fill:var(--warning)}
+.status-info{display:flex;flex-direction:column;gap:6px;min-width:0}
+.status-title{font-size:24px;font-weight:600;color:var(--text-main)}
+.status-subtitle{font-size:13px;color:var(--text-secondary)}
+.status-actions{display:flex;gap:8px;margin-top:6px}
+.status-right{display:flex;gap:14px;border-left:1px solid var(--border-color);padding-left:16px;
+  flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;min-width:0}
+.stat-item{display:flex;flex-direction:column;align-items:center;min-width:66px}
+.status-panel{overflow:hidden}
+.status-left{flex:1 1 auto;min-width:0;overflow:hidden}
+.stat-value{font-size:22px;font-weight:600;color:var(--primary);font-variant-numeric:tabular-nums}
+.stat-value.bad{color:var(--danger)}
+.stat-label{font-size:11px;color:var(--text-secondary);margin-top:4px;white-space:nowrap}
+.bottom-panels{flex:1;display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);
+  gap:20px;min-height:280px;min-width:0;overflow:hidden}
+.bottom-panels .panel{min-width:0;overflow:hidden}
+@media(max-width:1000px){.bottom-panels{grid-template-columns:minmax(0,1fr);min-height:0}
+  .bottom-panels .panel{flex:0 0 auto;max-height:260px}}
+.list-item{display:flex;justify-content:space-between;gap:12px;padding:11px 8px;border-bottom:1px solid var(--border-color);font-size:13px}
+.list-item:hover{background:#f9f9f9}
+.list-item:last-child{border-bottom:none}
+.list-item .info{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list-item small{color:var(--text-secondary);font-size:12px;white-space:nowrap}
+
+/* ===== notifications ===== */
+.noti{padding:11px 18px;border-bottom:1px solid var(--border-color);display:flex;gap:11px;cursor:pointer;transition:background .15s}
+.noti:last-child{border-bottom:none}
+.noti:hover{background:#f6f9ff}
+.noti .ic{flex:none;width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;transition:transform .15s}
+.noti:hover .ic{transform:scale(1.08)}
+.noti .ic svg{width:16px;height:16px}
+.noti.block .ic{background:var(--danger-soft)}.noti.block .ic svg{stroke:var(--danger)}
+.noti.quar .ic{background:var(--warning-soft)}.noti.quar .ic svg{stroke:var(--warning)}
+.noti.info .ic{background:var(--primary-soft)}.noti.info .ic svg{stroke:var(--primary)}
+.noti .b{flex:1;min-width:0}
+.noti .b b{font-size:13.5px;display:block}
+.noti .b p{color:var(--text-secondary);font-size:12.5px;word-break:break-all;margin-top:2px}
+.noti .b small{color:#9ca3af;font-size:11px;display:block;margin-top:3px}
+
+/* ===== threats row actions ===== */
+.act{display:flex;gap:6px;align-items:center;justify-content:flex-end}
+select{background:#fff;border:1px solid var(--border-color);border-radius:6px;padding:5px 8px;font-size:12px;cursor:pointer;outline:none}
+select:hover{border-color:var(--primary)}
+select:focus{border-color:var(--primary);box-shadow:0 0 0 2px rgba(0,102,204,.15)}
+
+/* ===== settings ===== */
+.settings-container{background:var(--bg-panel);border:1px solid var(--border-color);border-radius:8px;padding:8px 30px;flex:none}
+.setting-row{display:flex;justify-content:space-between;align-items:center;gap:24px;padding:16px 0;border-bottom:1px solid var(--border-color)}
+.setting-row:last-child{border-bottom:none}
+.setting-info h4{font-size:15px;color:var(--text-main);margin-bottom:4px;font-weight:500}
+.setting-info p{font-size:13px;color:var(--text-secondary)}
+.switch{position:relative;display:inline-block;width:44px;height:24px;flex:none}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;cursor:pointer;inset:0;background-color:#ccc;transition:.25s;border-radius:24px}
+.slider:before{content:"";position:absolute;height:18px;width:18px;left:3px;bottom:3px;background-color:#fff;transition:.25s;border-radius:50%;
+  box-shadow:0 1px 3px rgba(0,0,0,.3)}
+input:checked+.slider{background-color:var(--primary)}
+input:checked+.slider:before{transform:translateX(20px)}
+.switch.lock{opacity:.45;cursor:not-allowed}
+
+/* ===== logs ===== */
+.logs{background:#1e1e1e;border-radius:0 0 8px 8px;padding:12px 16px;overflow:auto;flex:1;min-height:0}
+.logs pre{font-family:Consolas,"Cascadia Mono",monospace;font-size:11.5px;line-height:1.55;color:#d4d4d4;white-space:pre-wrap;word-break:break-all}
+
+/* ===== detail modal ===== */
+.overlay{position:fixed;inset:0;background:rgba(30,30,30,.45);display:none;align-items:center;justify-content:center;z-index:50;animation:fadeIn .18s ease}
+.overlay.on{display:flex}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.modal{background:var(--bg-panel);border-radius:10px;width:640px;max-width:92vw;max-height:84vh;overflow-y:auto;
+  box-shadow:0 18px 50px rgba(0,0,0,.28);animation:popIn .22s cubic-bezier(.2,.8,.3,1.15);display:flex;flex-direction:column}
+@keyframes popIn{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:scale(1)}}
+.mhead{padding:16px 20px;border-bottom:1px solid var(--border-color);display:flex;align-items:center;gap:11px}
+.mhead .ic{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:none}
+.mhead .ic svg{width:18px;height:18px}
+.mhead b{font-size:15px;display:block}
+.mhead span{color:var(--text-secondary);font-size:12px}
+.mclose{margin-left:auto;border:none;background:#f1f1f1;border-radius:8px;width:28px;height:28px;cursor:pointer;color:var(--text-secondary);
+  font-size:15px;transition:background .15s}
+.mclose:hover{background:#e3e3e3}
+.msec{padding:13px 20px;border-bottom:1px solid var(--border-color)}
+.msec h3{font-size:11.5px;color:var(--text-secondary);letter-spacing:.5px;margin-bottom:7px;font-weight:600}
+.kv{display:grid;grid-template-columns:96px 1fr;gap:5px 12px;font-size:13px}
+.kv i{color:var(--text-secondary);font-style:normal}
+.kv b{font-weight:500;word-break:break-all}
+.cmd{font-family:Consolas,monospace;font-size:12px;background:#1e1e1e;color:#d4d4d4;border-radius:8px;padding:11px 13px;word-break:break-all;line-height:1.5}
+.net-tb th{position:static;font-family:inherit;font-size:11px}
+.net-tb td{padding:6px 10px;font-family:Consolas,monospace}
+.mfoot{padding:12px 20px;display:flex;justify-content:flex-end;gap:10px}
+.mfoot:empty{display:none}
+
+</style>
+</head>
+<body>
+<div class="app-window" id="appWindow">
+
+  <!-- caption strip: drawn by the page, dragged/resized by the native window (see UIMain.c) -->
+  <header class="title-bar" id="titleBar">
+    <div class="logo-text">
+      <img src="/icon/SevenEndpoint.svg" alt="" id="logoImg">
+      <div class="logo-icon" id="logoIcon" style="display:none"></div>
+      <span>SevenEndpointSecurity</span>
+    </div>
+    <div class="conn" id="conn"><i></i><span id="connTxt">Connected</span></div>
+    <div class="window-controls" id="winControls">
+      <button class="wc" id="btnMin" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 10 10"><line x1="0" y1="5.5" x2="10" y2="5.5"/></svg></button>
+      <button class="wc close" id="btnClose" title="Close" aria-label="Close"><svg viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10"/><line x1="10" y1="0" x2="0" y2="10"/></svg></button>
+    </div>
+  </header>
+
+  <div class="main-layout">
+    <!-- icon rail: same pages as the web console -->
+    <aside class="sidebar" id="sidebar">
+      <div class="nav-indicator" id="navIndicator"></div>
+      <nav id="nav" style="display:contents">
+        <div class="nav-item" data-p="dash"><svg viewBox="0 0 24 24"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg><span class="nav-label">Dashboard</span></div>
+        <div class="nav-item" data-p="notis"><svg viewBox="0 0 24 24"><path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2zm-2 1H8v-6c0-2.48 1.51-4.5 4-4.5s4 2.02 4 4.5v6z"/></svg><span class="nav-label wide">Notifications</span></div>
+        <div class="nav-item" data-p="events"><svg viewBox="0 0 24 24"><path d="M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/></svg><span class="nav-label">Events</span></div>
+        <div class="nav-item" data-p="threats"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg><span class="nav-label">Threats</span></div>
+        <div class="nav-item" data-p="inter"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9C4.63 15.55 4 13.85 4 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1C19.37 8.45 20 10.15 20 12c0 4.42-3.58 8-8 8z"/></svg><span class="nav-label wide">Interceptions</span></div>
+        <div class="nav-item" data-p="set"><svg viewBox="0 0 24 24"><path d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.06-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.73,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.06,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.43-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.49-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/></svg><span class="nav-label">Settings</span></div>
+        <div class="nav-item" data-p="chains"><svg viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg><span class="nav-label">Chains</span></div>
+        <div class="nav-item" data-p="logs"><svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg><span class="nav-label">Logs</span></div>
+      </nav>
+      <div class="sidefoot">NewEra Studio<br>Powered by Karlmayer</div>
+    </aside>
+
+    <div class="content-wrapper">
+      <div class="pages-container" id="pagesContainer">
+
+        <!-- 1 Dashboard -->
+        <section class="page" id="p-dash">
+          <div class="status-panel">
+            <div class="status-left">
+              <svg class="check-icon" id="stIcon" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm4.59-12.42L10 14.17l-2.59-2.58L6 13l4 4 8-8z"/></svg>
+              <div class="status-info">
+                <div class="status-title" id="stTitle">Connecting</div>
+                <div class="status-subtitle" id="stSub">Waiting for the protection service</div>
+                <div class="status-actions" id="stActions" style="display:none">
+                  <button class="btn" id="agentRestart"><svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg><span>Restart SevenAgent</span></button>
+                </div>
+              </div>
+            </div>
+            <div class="status-right">
+              <div class="stat-item"><span class="stat-value" id="st-rel">0</span><span class="stat-label">Released Events</span></div>
+              <div class="stat-item"><span class="stat-value bad" id="st-blk">0</span><span class="stat-label">Blocked Threats</span></div>
+              <div class="stat-item"><span class="stat-value" id="st-inter">0</span><span class="stat-label">Interceptions</span></div>
+              <div class="stat-item"><span class="stat-value" id="st-up">-</span><span class="stat-label">Uptime</span></div>
+            </div>
+          </div>
+          <div class="bottom-panels">
+            <div class="panel wide"><div class="panel-title">Recent Notifications<small>latest 5</small></div>
+              <div class="list" id="dash-notis"><div class="empty">No notifications yet</div></div></div>
+            <div class="panel"><div class="panel-title">Recent Interceptions<small>latest 5</small></div>
+              <div class="table-wrap"><table><thead><tr><th>Time</th><th>Process</th><th>Action</th></tr></thead><tbody id="dash-inter"><tr><td colspan="3" class="empty">No interceptions</td></tr></tbody></table></div></div>
+          </div>
+          <div class="panel" style="flex:none;max-height:330px"><div class="panel-title">Recent Events<small>live stream &middot; Agent + Guard, releases &amp; blocks</small></div>
+            <div class="table-wrap"><table><thead><tr><th>Time</th><th>Status</th><th>Event</th><th>Detail</th><th style="width:64px">Score</th></tr></thead><tbody id="dash-events"><tr><td colspan="5" class="empty">No events yet</td></tr></tbody></table></div></div>
+        </section>
+
+        <!-- 2 Notifications -->
+        <section class="page" id="p-notis">
+          <div class="page-header">Notifications<div class="sub">Latest 200 &middot; click one for details</div></div>
+          <div class="panel flush selectable" style="flex:1"><div class="list" id="notis"><div class="empty">No notifications yet</div></div></div>
+        </section>
+
+        <!-- 3 Events -->
+        <section class="page" id="p-events">
+          <div class="page-header">Unified Event Stream<div class="sub">Latest 500 &middot; SevenAgent ETA messages + Guard interceptions &amp; releases</div></div>
+          <div class="panel flush selectable" style="flex:1"><div class="table-wrap"><table>
+            <thead><tr><th>Time</th><th>Source</th><th>Status</th><th>Event</th><th>Detail</th><th>PID</th><th style="width:64px">Score</th></tr></thead>
+            <tbody id="events"><tr><td colspan="7" class="empty">No events yet</td></tr></tbody></table></div></div>
+        </section>
+
+        <!-- 4 Detected Threats -->
+        <section class="page" id="p-threats">
+          <div class="page-header">Detected Threats<div class="sub">Tagged by the realtime guard &middot; choose an action, then click Apply</div></div>
+          <div class="panel flush selectable" style="flex:1"><div class="table-wrap"><table>
+            <thead><tr><th>Tagged At</th><th>Process</th><th>Path</th><th>Tag</th><th>Status</th><th style="min-width:330px">Action</th></tr></thead>
+            <tbody id="threats"><tr><td colspan="6" class="empty">No tagged threats</td></tr></tbody></table></div></div>
+        </section>
+
+        <!-- 5 Interceptions -->
+        <section class="page" id="p-inter">
+          <div class="page-header">Interception Records<div class="sub">Latest 100</div></div>
+          <div class="panel flush selectable" style="flex:1"><div class="table-wrap"><table>
+            <thead><tr><th>Time</th><th>Type</th><th>Process</th><th>Path</th><th>Threat</th><th>Action</th></tr></thead>
+            <tbody id="inter"><tr><td colspan="6" class="empty">No interceptions</td></tr></tbody></table></div></div>
+        </section>
+
+        <!-- 6 Settings -->
+        <section class="page" id="p-set">
+          <div class="page-header">Settings<div class="sub">Changes apply instantly</div></div>
+          <div class="settings-container" id="settings"><div class="empty">Loading</div></div>
+        </section>
+
+        <!-- 7 Attack Chains -->
+        <section class="page" id="p-chains">
+          <div class="page-header">Attack Chain Reports<div class="sub">Generated by the EDR into Line/ &middot; opens in a new window</div></div>
+          <div class="panel flush selectable" style="flex:1"><div class="table-wrap"><table>
+            <thead><tr><th>Report</th><th>Generated</th><th style="width:90px"></th></tr></thead>
+            <tbody id="chains"><tr><td colspan="3" class="empty">No reports yet</td></tr></tbody></table></div></div>
+        </section>
+
+        <!-- 8 Logs -->
+        <section class="page" id="p-logs">
+          <div class="page-header">Runtime Logs<div class="sub">Latest 300 lines</div></div>
+          <div class="panel flush selectable" style="flex:1;padding:0"><div class="logs"><pre id="logs">Loading...</pre></div></div>
+        </section>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- resize edges: cursors only; the native hit test lives in UIMain.c -->
+<div class="rz n"></div><div class="rz s"></div><div class="rz w"></div><div class="rz e"></div>
+<div class="rz nw"></div><div class="rz ne"></div><div class="rz sw"></div><div class="rz se"></div>
+
+<!-- notification detail modal -->
+<div class="overlay" id="ovl">
+  <div class="modal">
+    <div class="mhead">
+      <div class="ic" id="m-ic"></div>
+      <div style="flex:1;min-width:0"><b id="m-title">-</b><span id="m-time">-</span></div>
+      <button class="mclose" id="mClose" aria-label="Close">&#10005;</button>
+    </div>
+    <div class="msec"><p id="m-body" style="font-size:13.5px;line-height:1.6;word-break:break-all">-</p></div>
+    <div class="msec"><h3>PROCESS</h3>
+      <div class="kv">
+        <i>Process</i><b id="m-name">-</b>
+        <i>PID</i><b id="m-pid">-</b>
+        <i>Path</i><b id="m-path">-</b>
+        <i>Status</i><b id="m-alive">-</b>
+      </div>
+    </div>
+    <div class="msec"><h3>COMMAND LINE</h3><div class="cmd" id="m-cmd">unavailable</div></div>
+    <div class="msec" style="border-bottom:none"><h3>NETWORK CONNECTIONS</h3><div id="m-net"><div class="empty" style="padding:14px">No active connections</div></div></div>
+    <div class="mfoot" id="m-actions"></div>
+  </div>
+</div>
+
+<script>
+(function () { if (window.__uiBooted) return; window.__uiBooted = 1;
+window.__ran = 'v1';
+window.onerror = function (m, s, l) {
+  window.__lastErr = (m || '') + ' @' + (s || '') + ':' + (l || 0);
+  try { var d = document.createElement('div'); d.id = 'jserr';
+        d.style.cssText = 'position:fixed;top:0;left:0;z-index:9999;background:#900;color:#fff;padding:8px;font:12px monospace;max-width:100%;white-space:pre-wrap';
+        d.textContent = 'JSERR: ' + window.__lastErr;
+        (document.body || document.documentElement).appendChild(d); } catch (e) { }
+};
+
+window.onerror = function (m, s, l) {
+  window.__lastErr = (m || '') + ' @' + (s || '') + ':' + (l || 0);
+  try { var d = document.createElement('div'); d.id = 'jserr';
+        d.style.cssText = 'position:fixed;top:0;left:0;z-index:9999;background:#900;color:#fff;padding:8px;font:12px monospace;max-width:100%;white-space:pre-wrap';
+        d.textContent = 'JSERR: ' + window.__lastErr;
+        (document.body || document.documentElement).appendChild(d); } catch (e) { }
+};
+/* SevenEndpointSecurity UI module (Infrasonic/UI/app.js).
+ * Same pages, settings and API calls as Web/console.html; the only additions are the
+ * native-window bridge (window.chrome.webview) and the cross-origin API base. */
+'use strict';
+
+/* API base: same origin when the page is served by the host console (LocalHost mapping),
+ * otherwise the loopback port from the query string (file:// / virtual-host fallbacks). */
+const API = (location.protocol === 'http:' || location.protocol === 'https:')
+  ? location.origin
+  : 'http://127.0.0.1:' + (parseInt(new URLSearchParams(location.search).get('port'), 10) || 26080);
+const bridge = (window.chrome && window.chrome.webview) || null;
+function host(msg) {
+  msg = String(msg);
+  /* single transport: the embedded LocalHost server owns every window command */
+  try { fetch('/api/_win/' + encodeURIComponent(msg), { cache: 'no-store' }).catch(() => { }); } catch (e) { }
+}
+function initBridge() {
+  if (window.__bridgeInit) return;
+  if (!(window.qt && window.qt.webChannelTransport && window.QWebChannel)) return;
+  window.__bridgeInit = 1;
+  try {
+    new QWebChannel(window.qt.webChannelTransport, ch => {
+      window.bridge = ch.objects.bridge;
+    });
+  } catch (e) { }
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initBridge);
+else initBridge();
+/* surface every script error through the native log (uimain.log) */
+window.addEventListener('error', e => host('jserr:' + (e.message || e.type) + ' @' + (e.filename || '') + ':' + (e.lineno || 0)));
+window.addEventListener('unhandledrejection', e => host('jserr:rejection ' + (e.reason && e.reason.message || e.reason)));
+const $ = id => document.getElementById(id);
+/* product logo served by the local console (/icon/); plain accent square as fallback */
+(function () {
+  const img = $('logoImg');
+  if (img) img.addEventListener('error', () => { img.style.display = 'none'; const d = $('logoIcon'); if (d) d.style.display = 'block'; });
+})();
+
+/* ===== settings catalogue (identical to the web console) ===== */
+const LABELS = {
+  DefenseMode: ['Only Defense Mode', 'No process scanning/interception — pure active defense + file protection'],
+  high_sensitivity: ['High Sensitivity', 'Lower detection threshold, higher detection rate'],
+  auto_handle: ['Auto Handle', 'Automatically quarantine detected threats'],
+  enhanced_mode: ['Enhanced Protection', 'Enable additional detection engines'],
+  realtime_protect: ['Realtime Protection', 'Realtime filesystem monitoring (always on)', true],
+  process_protect: ['Process Protection', 'Monitor and block malicious process launch'],
+  file_protect: ['File Protection', 'Monitor file create/delete/rename'],
+  file_modify_monitor: ['Modify Monitor', 'Monitor file modification'],
+  cloud_scan: ['Cloud Scan', 'Cloud hash lookup and AI inference'],
+  menu_scan: ['Context Menu Scan', 'Add scan option to file context menu'],
+  etw_telemetry: ['Telemetry Intercept', 'Lightweight behavior telemetry rule intercept'],
+  privacy_enabled: ['Privacy', 'Never report file information'],
+  edr_protect: ['EDR Behavior Scoring', 'Score process file drops and suspicious paths'],
+  dll_sideload_protect: ['DLL Sideload Intercept', 'Block unsigned non-system DLL loading into system processes'],
+  policy_autorepair: ['Policy Auto Repair', 'Unlock CMD / Task Manager / Registry tools and repair security policy keys (first-use backup + MD5)']
+};
+const MODEL_OPTIONS = [
+  ['seven-v3-flash', 'SevenEngine V3 Flash (2 concurrent, default)'],
+  ['xdows-flash', 'Xdows Model — Flash'],
+  ['xdows-standard', 'Xdows Model — Standard'],
+  ['xdows-pro', 'Xdows Model — Pro'],
+  ['xdows-adaptive', 'Xdows Model — Adaptive'],
+  ['tanka2', 'Tanka2-Agent (DEF Project)'],
+  ['seven', 'SevenEngine (legacy worker)']
+];
+const PAGES = ['dash', 'notis', 'events', 'threats', 'inter', 'set', 'chains', 'logs'];
+const TITLES = { dash: 'Dashboard', notis: 'Notifications', events: 'Events', threats: 'Detected Threats',
+                 inter: 'Interceptions', set: 'Settings', chains: 'Attack Chains', logs: 'Logs' };
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+async function api(path, opts) {
+  const r = await fetch(API + path, opts);
+  return r.json();
+}
+function post(path, body) {
+  return api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+}
+
+/* ===== native window bridge ===== */
+$('btnMin').addEventListener('click', () => host('min'));
+$('btnClose').addEventListener('click', () => host('close'));
+if (bridge) bridge.addEventListener('message', e => {
+  if (e.data === 'win:maximized') document.body.classList.add('maximized');
+  else if (e.data === 'win:normal') document.body.classList.remove('maximized');
+});
+/* caption strip = title bar minus the window-control buttons (physical px, client coords) */
+function reportDragRects() {
+  const bar = $('titleBar').getBoundingClientRect(), ctl = $('winControls').getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  host('drag:' + [bar.left, bar.top, ctl.left, bar.bottom].map(v => Math.round(v * dpr)).join(','));
+}
+/* caption strip: native move / maximize / system menu (Qt host; WebView2 host keeps NCLBUTTONDOWN) */
+(function () {
+  const bar = document.getElementById('titleBar');
+  if (!bar) return;
+  const isCtl = t => t.closest('.wc');
+  /* window is a plain WS_OVERLAPPEDWINDOW host: drag via WM_NCLBUTTONDOWN(HTCAPTION) */
+  bar.addEventListener('mousedown', e => {
+    if (e.button !== 0 || isCtl(e.target)) return;
+    e.preventDefault();
+    host('move');
+  });
+  bar.addEventListener('dblclick', e => { if (!isCtl(e.target)) e.preventDefault(); });
+  bar.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    if (!isCtl(e.target)) host('sysmenu');
+  });
+  const edges = { n: 'top', s: 'bottom', w: 'left', e: 'right',
+                  nw: 'topleft', ne: 'topright', sw: 'bottomleft', se: 'bottomright' };
+  document.querySelectorAll('.rz').forEach(el => {
+    const cls = [...el.classList].find(c => edges[c]);
+    if (!cls) return;
+    el.addEventListener('mousedown', ev => { ev.preventDefault(); host('resize:' + edges[cls]); });
+  });
+})();
+
+/* ===== navigation ===== */
+let CUR = 'dash';
+function moveIndicator() {
+  const item = document.querySelector('.nav-item.active'), ind = $('navIndicator');
+  if (item) { ind.style.transform = 'translateY(' + item.offsetTop + 'px)'; ind.style.height = item.offsetHeight + 'px'; }
+}
+function showPage(p) {
+  if (!PAGES.includes(p)) return;
+  CUR = p;
+  document.querySelectorAll('.nav-item').forEach(x => x.classList.toggle('active', x.dataset.p === p));
+  $('pagesContainer').style.transform = 'translateY(-' + (PAGES.indexOf(p) * 12.5) + '%)';
+  moveIndicator();
+}
+$('nav').addEventListener('click', e => {
+  const item = e.target.closest('.nav-item');
+  if (item) showPage(item.dataset.p);
+});
+showPage('dash');
+
+/* ===== notifications ===== */
+function notiClass(t) {
+  t = (t || '').toLowerCase();
+  if (t.includes('quarantin')) return 'quar';
+  if (t.includes('block') || t.includes('threat') || t.includes('ransom') || t.includes('intercept')) return 'block';
+  return 'info';
+}
+function notiIcon(c) {
+  if (c === 'block') return '<svg viewBox="0 0 24 24" fill="none" stroke="#c42b1c" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="4.9" y1="4.9" x2="19.1" y2="19.1"/></svg>';
+  if (c === 'quar') return '<svg viewBox="0 0 24 24" fill="none" stroke="#d83b01" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>';
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="#0066cc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/></svg>';
+}
+let notisSig = '', notisDashSig = '', notiCache = [];
+function renderNotis(elId, list) {
+  const l = (list || []).slice(0, elId === 'notis' ? 200 : 5);
+  const sig = JSON.stringify(l);
+  if (elId === 'notis') { if (sig === notisSig) return; notisSig = sig; }
+  else { if (sig === notisDashSig) return; notisDashSig = sig; }
+  const box = $(elId);
+  if (!l.length) { box.innerHTML = '<div class="empty">No notifications yet</div>'; return; }
+  box.innerHTML = l.map(n => {
+    const c = notiClass(n.title);
+    return '<div class="noti" data-idx="' + notiCache.indexOf(n) + '"><div class="ic">' + notiIcon(c) + '</div><div class="b"><b>' + esc(n.title)
+      + (n.action === 'quarantined' ? ' <span class="pill quar">Quarantined</span>' : '') + '</b><p>' + esc(n.body) + '</p>'
+      + (n.name ? '<small>Process: ' + esc(n.name) + (n.pid ? ' · PID ' + esc(n.pid) : '') + (n.path ? ' · ' + esc(n.path) : '') + '</small>' : '')
+      + '<small>' + esc(n.time) + '</small></div></div>';
+  }).join('');
+}
+function openFromList(e) {
+  const row = e.target.closest('.noti');
+  if (row) openDetail(parseInt(row.dataset.idx, 10));
+}
+$('notis').addEventListener('click', openFromList);
+$('dash-notis').addEventListener('click', openFromList);
+
+/* ===== pills ===== */
+function actPill(a) {
+  a = String(a || '').toLowerCase();
+  if (a.includes('quar')) return '<span class="pill quar">Quarantined</span>';
+  if (a === 'released') return '<span class="pill ok">Released</span>';
+  if (a.includes('block') || a.includes('terminat')) return '<span class="pill term">Terminated</span>';
+  return '<span class="pill exit">' + esc(a || 'Unknown') + '</span>';
+}
+function evtPill(e) {
+  const a = String(e.action || '').toLowerCase();
+  if (a.includes('quar')) return '<span class="pill quar">Quarantined</span>';
+  if (e.blocked || a.includes('terminat') || a.includes('block')) return '<span class="pill term">Blocked</span>';
+  if (a.includes('releas')) return '<span class="pill ok">Released</span>';
+  return '<span class="pill exit">Reported</span>';
+}
+
+/* ===== interceptions ===== */
+let interSig = '', interDashSig = '';
+function renderInter(list, elId, compact) {
+  const l = (list || []).slice(0, compact ? 5 : 100);
+  const sig = JSON.stringify(l);
+  if (compact) { if (sig === interDashSig) return; interDashSig = sig; }
+  else { if (sig === interSig) return; interSig = sig; }
+  const tb = $(elId);
+  if (!l.length) { tb.innerHTML = '<tr><td colspan="' + (compact ? 3 : 6) + '" class="empty">No interceptions</td></tr>'; return; }
+  tb.innerHTML = l.map(r => {
+    const act = actPill(r.action);
+    if (compact) return '<tr><td style="white-space:nowrap">' + esc(r.time_str) + '</td><td>' + esc(r.name) + '</td><td>' + act + '</td></tr>';
+    return '<tr><td style="white-space:nowrap">' + esc(r.time_str) + '</td><td>' + esc(r.type) + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.path) + '</td><td>'
+      + esc(r.threat_type) + (r.confidence ? ' (' + esc(r.confidence) + ')' : '') + '</td><td>' + act + '</td></tr>';
+  }).join('');
+}
+
+/* ===== events ===== */
+function evtRow(e, dash) {
+  return '<tr' + (e.blocked ? ' style="background:#fff7f6"' : '') + '><td style="white-space:nowrap">' + esc(e.time) + '</td>'
+    + (dash ? '' : '<td>' + esc((e.source || 'agent').toUpperCase()) + '</td>')
+    + '<td>' + evtPill(e) + '</td><td>' + esc(e.event) + '</td><td>' + esc(e.detail || '') + '</td>'
+    + (dash ? '' : '<td>' + esc(e.pid || '-') + '</td>') + '<td>' + esc(e.score || 0) + '</td></tr>';
+}
+let eventsSig = '', eventsDashSig = '';
+function renderEvents(list) {
+  const sig = JSON.stringify(list || []);
+  if (sig === eventsSig) return;
+  eventsSig = sig;
+  const l = (list || []).slice(0, 500), tb = $('events');
+  tb.innerHTML = l.length ? l.map(e => evtRow(e, false)).join('') : '<tr><td colspan="7" class="empty">No events yet</td></tr>';
+}
+function renderDashEvents(list) {
+  const sig = JSON.stringify(list || []);
+  if (sig === eventsDashSig) return;
+  eventsDashSig = sig;
+  const l = (list || []).slice(0, 10), tb = $('dash-events');
+  tb.innerHTML = l.length ? l.map(e => evtRow(e, true)).join('') : '<tr><td colspan="5" class="empty">No events yet</td></tr>';
+}
+
+/* ===== detected threats ===== */
+let threatCache = [], threatSig = '';
+function renderThreats(list) {
+  /* data unchanged -> no DOM rebuild: a 1.5s rebuild used to destroy the open action dropdown */
+  const sig = JSON.stringify(list || []);
+  if (sig === threatSig) return;
+  threatSig = sig;
+  threatCache = (list || []).slice();
+  const tb = $('threats'), l = threatCache.slice(0, 200);
+  if (!l.length) { tb.innerHTML = '<tr><td colspan="6" class="empty">No tagged threats</td></tr>'; return; }
+  tb.innerHTML = l.map((t, i) => {
+    const st = t.alive ? '<span class="pill term">Running</span>' : '<span class="pill exit">Terminated</span>';
+    const nm = String(t.path || '').split('\\').pop();
+    return '<tr><td style="white-space:nowrap">' + esc(t.time_str) + '</td><td>' + esc(nm) + '</td><td>' + esc(t.path) + '</td><td>' + esc(t.tag) + '</td><td>' + st + '</td>'
+      + '<td><div class="act"><select id="tsel-' + i + '" title="Choose an action, then click Apply">'
+      + '<option value="eliminate_terminated">Eliminate Terminated</option>'
+      + '<option value="terminate_eliminate">Terminate &amp; Eliminate</option>'
+      + '<option value="remove_tag">Remove Tag</option>'
+      + '</select><button class="btn" id="tapply-' + i + '">Apply</button>'
+      + '<button class="btn" id="tauto-' + i + '" title="Directly quarantine the threat file"><svg viewBox="0 0 24 24"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg><span>Auto operation</span></button></div></td></tr>';
+  }).join('');
+}
+async function threatAct(i) {
+  const t = threatCache[i], sel = $('tsel-' + i);
+  if (!t || !sel) return;
+  const act = sel.value;
+  if (act === 'remove_tag' && !confirm('Remove tag and skip interception for this session?\n' + t.path)) return;
+  if (act === 'terminate_eliminate' && !confirm('Terminate the running process and eliminate the record?\n' + t.path)) return;
+  try {
+    const j = await post('/api/threats/action', { action: act, path: t.path });
+    if (!j.ok) alert('Action failed: ' + (j.error || 'unknown error'));
+  } catch (e) { alert('Request failed: ' + e); }
+  load();
+}
+async function threatAuto(i) {
+  const t = threatCache[i], btn = $('tauto-' + i);
+  if (!t || !btn || btn.classList.contains('busy')) return;
+  btn.classList.add('busy');
+  try {
+    const j = await post('/api/threats/action', { action: 'auto_quarantine', path: t.path });
+    if (!j.ok) { alert('Auto operation failed: ' + (j.error || 'unknown error')); btn.classList.remove('busy'); return; }
+    if (j.quarantine === 'failed' || String(j.quarantine || '').indexOf('error') === 0) { alert('Quarantine failed: ' + j.quarantine); btn.classList.remove('busy'); return; }
+  } catch (e) { alert('Request failed: ' + e); btn.classList.remove('busy'); return; }
+  load();
+}
+$('threats').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const i = parseInt(b.id.split('-')[1], 10);
+  if (b.id.startsWith('tapply-')) threatAct(i);
+  else if (b.id.startsWith('tauto-')) threatAuto(i);
+});
+
+/* ===== protection status (dashboard hero) ===== */
+function renderProtection(p) {
+  const icon = $('stIcon'), title = $('stTitle'), sub = $('stSub'), act = $('stActions');
+  if (!p) return;
+  const ok = p.realtime === 'active' && p.file_protect === 'active';
+  icon.classList.toggle('warn', !ok);
+  icon.querySelector('path').setAttribute('d', ok
+    ? 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm4.59-12.42L10 14.17l-2.59-2.58L6 13l4 4 8-8z'
+    : 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z');
+  title.textContent = ok ? 'Your device is protected' : 'Partially protected';
+  const parts = [];
+  parts.push('Realtime protection: ' + (p.realtime === 'active' ? 'Active' : 'Not fully active'));
+  parts.push('File protection: ' + (p.file_protect === 'active' ? 'Active' : 'Not enabled'));
+  if (p.agent_mode && p.agent_mode !== 'Off') parts.push('SevenAgent: ' + p.agent_mode);
+  sub.textContent = parts.join(' · ');
+  act.style.display = p.realtime === 'active' ? 'none' : 'flex';   /* restart button only when not Active */
+}
+$('agentRestart').addEventListener('click', async () => {
+  try { await post('/api/agent/restart'); } catch (e) { /* status refreshes with the next poll */ }
+  setTimeout(load, 1200);
+});
+
+/* ===== settings ===== */
+function renderSettings(s) {
+  const box = $('settings');
+  let html = '<div class="setting-row"><div class="setting-info"><h4>Scan Model</h4><p>Xdows Model caller by Shiyi — switching kills the old worker, next scan spawns the new one</p></div>'
+    + '<select id="modelSel" style="max-width:260px">' + MODEL_OPTIONS.map(o => '<option value="' + o[0] + '"' + (o[0] === s.scan_model ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select></div>';
+  const keys = Object.keys(LABELS).filter(k => k in s).concat(Object.keys(s).filter(k => !(k in LABELS) && typeof s[k] === 'boolean'));
+  html += keys.map(k => {
+    const meta = LABELS[k] || [k, ''];
+    const forced = meta[2] === true;
+    return '<div class="setting-row"><div class="setting-info"><h4>' + esc(meta[0]) + '</h4><p>' + esc(meta[1] || '') + '</p></div>'
+      + '<label class="switch' + (forced ? ' lock' : '') + '"><input type="checkbox" data-k="' + esc(k) + '"' + (s[k] ? ' checked' : '') + (forced ? ' disabled' : '') + '><span class="slider"></span></label></div>';
+  }).join('');
+  box.innerHTML = html;
+  const sel = $('modelSel');
+  sel.addEventListener('change', async () => {
+    try { const j = await post('/api/settings', { scan_model: sel.value }); if (!j.ok) sel.value = s.scan_model; }
+    catch (e) { sel.value = s.scan_model; }
+    load();
+  });
+  box.querySelectorAll('input[type=checkbox]').forEach(el => {
+    el.addEventListener('change', async () => {
+      const k = el.dataset.k, v = el.checked;
+      try { const j = await post('/api/settings', { [k]: v }); if (!j.ok || j.applied[k] !== v) el.checked = !v; }
+      catch (e) { el.checked = !v; }
+      load();
+    });
+  });
+}
+function fmtUp(s) { s = Math.max(0, s | 0); const h = (s / 3600) | 0, m = ((s % 3600) / 60) | 0; return h ? h + 'h ' + m + 'm' : (m ? m + 'm ' : '') + (s % 60) + 's'; }
+
+/* ===== detail modal ===== */
+async function openDetail(idx) {
+  const n = notiCache[idx];
+  if (!n) return;
+  const c = notiClass(n.title), ic = $('m-ic');
+  ic.className = 'ic ' + c;
+  ic.style.background = c === 'block' ? '#fde7e4' : (c === 'quar' ? '#fce8e6' : '#f0f7ff');
+  ic.innerHTML = notiIcon(c);
+  $('m-title').textContent = n.title || '-';
+  $('m-time').textContent = n.time || '';
+  $('m-body').textContent = n.body || '-';
+  $('m-name').textContent = n.name || '-';
+  $('m-pid').textContent = n.pid || '-';
+  $('m-path').textContent = n.path || '-';
+  $('m-alive').innerHTML = '<span class="pill exit">checking…</span>';
+  $('m-cmd').textContent = 'loading…';
+  $('m-net').innerHTML = '<div class="empty" style="padding:14px">loading…</div>';
+  const foot = $('m-actions');
+  foot.innerHTML = '';
+  if (n.action === 'quarantined') {
+    const q = document.createElement('button');
+    q.className = 'btn'; q.textContent = 'Open Quarantine';
+    q.addEventListener('click', async () => { try { await post('/api/quarantine/open'); } catch (err) { } closeModal(); });
+    foot.appendChild(q);
+  }
+  $('ovl').classList.add('on');
+  // 链报告: 先按 PID, 再按进程名兜底(拦截记录镜像出来的通知 pid=0)
+  const addChainBtn = (ch) => {
+    const b = document.createElement('button');
+    b.className = 'btn'; b.textContent = 'Open Attack Chain (generated ' + ch.mtime + ')';
+    b.addEventListener('click', () => { window.open(API + '/chain/' + encodeURIComponent(ch.file), '_blank'); closeModal(); });
+    foot.appendChild(b);
+  };
+  const tryChain = async (qs) => {
+    try {
+      const j = await api('/api/chains?' + qs);
+      if (j.ok && j.chains && j.chains.length && $('ovl').classList.contains('on')) { addChainBtn(j.chains[0]); return true; }
+    } catch (e) { }
+    return false;
+  };
+  if (n.pid || n.name) {
+    (async () => {
+      let ok = false;
+      if (n.pid) ok = await tryChain('pid=' + encodeURIComponent(n.pid));
+      if (!ok && n.name) await tryChain('name=' + encodeURIComponent(n.name));
+    })();
+  }
+  const pid = n.pid || 0;
+  if (!pid) { $('m-alive').innerHTML = '<span class="pill exit">No PID</span>'; $('m-cmd').textContent = 'unavailable'; return; }
+  try {
+    const p = await api('/api/proc?pid=' + encodeURIComponent(pid));
+    $('m-alive').innerHTML = p.alive ? '<span class="pill ok">Running</span>' : '<span class="pill exit">Exited</span>';
+    if ($('m-name').textContent === '-') $('m-name').textContent = p.name || '-';
+    if ($('m-path').textContent === '-' && p.path) $('m-path').textContent = p.path;
+    $('m-cmd').textContent = p.cmdline || 'unavailable (no access or process exited)';
+    $('m-net').innerHTML = (p.net && p.net.length)
+      ? '<table class="net-tb"><thead><tr><th>Proto</th><th>Local</th><th>Remote</th><th>State</th></tr></thead><tbody>'
+        + p.net.map(x => '<tr><td>' + esc(x.proto) + '</td><td>' + esc(x.local) + '</td><td>' + esc(x.remote) + '</td><td>' + esc(x.state) + '</td></tr>').join('') + '</tbody></table>'
+      : '<div class="empty" style="padding:14px">No active connections</div>';
+  } catch (e) {
+    $('m-alive').innerHTML = '<span class="pill exit">Query failed</span>';
+    $('m-cmd').textContent = 'unavailable';
+  }
+}
+function closeModal() { $('ovl').classList.remove('on'); }
+$('mClose').addEventListener('click', closeModal);
+$('ovl').addEventListener('click', e => { if (e.target === $('ovl')) closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+/* ===== poll ===== */
+let LAST = {}, lastShowTs = 0, chainsSig = '', logsSig = '', chainCache = [];
+async function load() {
+  try {
+    const j = await api('/api/state');
+    $('conn').classList.remove('off');
+    $('connTxt').textContent = 'Connected';
+    if (JSON.stringify(j.settings) !== JSON.stringify(LAST)) { LAST = j.settings; renderSettings(j.settings); }
+    notiCache = (j.notifications || []).slice();
+    renderNotis('notis', j.notifications);
+    renderNotis('dash-notis', j.notifications);
+    renderEvents(j.events);
+    renderDashEvents(j.events);
+    renderThreats(j.threats);
+    renderInter(j.interceptions, 'inter', false);
+    renderInter(j.interceptions, 'dash-inter', true);
+    const st = j.stats || {};
+    if (st.protection) renderProtection(st.protection);
+    $('st-inter').textContent = st.interception_count || 0;
+    $('st-up').textContent = fmtUp(st.uptime_sec || 0);
+    $('st-rel').textContent = (st.released_count || 0).toLocaleString();
+    $('st-blk').textContent = (st.blocked_count || 0).toLocaleString();
+    const ch = j.chains || [], csig = JSON.stringify(ch);
+    if (csig !== chainsSig) {
+      chainsSig = csig;
+      chainCache = ch.slice();
+      $('chains').innerHTML = ch.length ? ch.map((c, i) => '<tr><td>' + esc(c.file) + '</td><td style="white-space:nowrap">' + esc(c.mtime)
+        + '</td><td><button class="btn chain-open" data-i="' + i + '">Open</button></td></tr>').join('')
+        : '<tr><td colspan="3" class="empty">No reports yet</td></tr>';
+    }
+    const logs = (j.logs || []).join('\n') || 'No logs';
+    if (logs !== logsSig) { logsSig = logs; $('logs').textContent = logs; }
+    /* tray "open main window": act on each new show request */
+    const ts = (j.ui && j.ui.show_ts) || 0;
+    if (ts && ts !== lastShowTs) { lastShowTs = ts; host('show'); }
+  } catch (e) {
+    $('conn').classList.add('off');
+    $('connTxt').textContent = 'Disconnected';
+    $('stTitle').textContent = 'Protection service unreachable';
+    $('stSub').textContent = 'The console API did not answer. Protection may still be running — check the tray icon.';
+    $('stIcon').classList.add('warn');
+    $('stIcon').querySelector('path').setAttribute('d', 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z');
+    $('stActions').style.display = 'none';
+  }
+}
+$('chains').addEventListener('click', e => {
+  const b = e.target.closest('.chain-open');
+  if (!b) return;
+  const c = chainCache[parseInt(b.dataset.i, 10)];
+  if (c) window.open(API + '/chain/' + encodeURIComponent(c.file), '_blank');   /* -> in-app new window */
+});
+load();
+setInterval(load, 1500);
+})();
+
+</script>
+</body>
+</html>
