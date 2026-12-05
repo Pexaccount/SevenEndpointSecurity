@@ -31,11 +31,14 @@
 
 ---
 
-## SevenEngine V3
+## SevenEngine V4
 
-- 重构为940维的LightGBM引擎
+- 更新为1220维的LightGBM机器学习引擎，误报极低，扫描PE文件，且效率高
+- 误报率展示<img width="1412" height="57" alt="image" src="https://github.com/user-attachments/assets/7c72b580-df54-4ead-acba-669303d737cf" />
+数据来源：[BrewTotal开放平台 - 竞技场](http://frp-add.com:53747/arena)
+误报率0.09，在2026/12/5的排行榜误报第二低
 - 新增了两个自制杀毒软件的反病毒引擎（Xdows & Tanka2）
-致谢`XdowsSecurity`和`DEF（Tanka）`要是有白文件，也可以发送至 `pextechnology@qq.com`
+致谢`XdowsSecurity`和`DEF（Tanka）`要是有黑文件，也可以发送至 `pextechnology@qq.com`
 
 ---
 
