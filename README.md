@@ -64,4 +64,5 @@
 - 工作室群聊：[群聊](https://qm.qq.com/q/FcNEgTxFtK)
 - 个人邮箱：`pextechnology@qq.com`
 
+感谢所有帮助过SevenEndpoint[开发的人](#鸣谢)，需要联系 请到[反馈与连携](#反馈与联系)联系作者和[鸣谢](#鸣谢)联系他们哦
 ——感谢使用
