@@ -12,6 +12,7 @@
 - 托盘右键可以打开控制台来查看详细信息
 - 控制台中可打开详细被拦截的威胁的操作链（拓补链）可大致还原程序行为
 - 若您需要让您的AI工具或您来修改代码，可以参考文档[Docs](https://github.com/Pexaccount/SevenEndpointSecurity/tree/main/docs)
+- 新增SevenEndpoint UI插件（可脱离），还请看看基于WinUI3 UI框架的SevenEndpoint控制台，支持云下载自定义插件[Github发行页面](https://github.com/WinDF-NES/SevenEndpointConsole/releases/tag/v1.2.0)
 - [SevenEngine云鉴定](https://sevenengine-cloud.onrender.com/)
 
 ---
