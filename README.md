@@ -35,7 +35,7 @@
 
 ---
 
-## SevenEngin
+## SevenEngine
 
 - 更新为1220维的LightGBM机器学习引擎SevenEngine V4，误报极低，扫描PE文件，且效率高
 - 误报率展示<img width="1412" height="57" alt="image" src="https://github.com/user-attachments/assets/7c72b580-df54-4ead-acba-669303d737cf" />
