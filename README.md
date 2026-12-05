@@ -11,7 +11,7 @@
 - ETW重新在C语言的SevenAgent启用。
 - 软件拦截并非删除，防止资料被误删。
 - 规则打磨了很久，主动防御误报很低。
-- 引擎误报问题已完全解决，参见[引擎更新](#SevenEngine V4)。
+- 引擎误报问题已完全解决，参见[引擎更新](#SevenEngine)。
 - 若您的计算机可正常加载驱动（发行版本），那么Kvc驱动可以成功加载，程序主进程可以获得 PPL（稳定）。
 - 托盘右键可以打开控制台来查看详细信息
 - 控制台中可打开详细被拦截的威胁的操作链（拓补链）可大致还原程序行为
@@ -35,9 +35,9 @@
 
 ---
 
-## SevenEngine V4
+## SevenEngin
 
-- 更新为1220维的LightGBM机器学习引擎，误报极低，扫描PE文件，且效率高
+- 更新为1220维的LightGBM机器学习引擎SevenEngine V4，误报极低，扫描PE文件，且效率高
 - 误报率展示<img width="1412" height="57" alt="image" src="https://github.com/user-attachments/assets/7c72b580-df54-4ead-acba-669303d737cf" />
 数据来源：[BrewTotal开放平台 - 竞技场](http://frp-add.com:53747/arena)
 误报率0.09，在2026/12/5的排行榜误报第二低
