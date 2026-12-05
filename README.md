@@ -1,4 +1,7 @@
 # SevenEndpointSecurity
+
+- SevenEndpointSecurity 是一个运行于 Windows 用户态、结合 EPP 与 EDR 能力的开源终端安全项目。
+
 ## 注意事项
 
 - 详细阅读以下内容来获得稳定且安全的使用体验
