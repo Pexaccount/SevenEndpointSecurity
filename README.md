@@ -46,7 +46,7 @@
 - MEMZUAC（西瓜杀毒作者，QQ:3118296183）为SevenEndpoint提供了上百条行为规则
 - WinDF（NES室长，QQ:3293269439）为SevenEndpoint提供了WinUI3控制台版本的Frok，并提供了正式、实验性和预览三个更新通道
 - Shiyi（Xdows作者，QQ:2966643247）为SevenEndpoint提供了Xdows的全系列引擎
-- QBZ-191（Tanka引擎作者，QQ:3862067059）为SevenEndpoint提供了Tanka2Agent
+- QBZ-191（Tanka引擎作者，QQ:3862067059）为SevenEndpoint提供了Tanka2 CLI Caller
 
 ---
 
@@ -57,6 +57,7 @@
 其中的扫描引擎和数据若有不足也请汇报；或者有更好的选择，可以告诉我们！
 
 - SevenEndpoint官方QQ群聊：[群聊](https://qm.qq.com/q/5PTqeSIfhm)
+- 开发者：[Karlmayer](https://github.com/Pexaccount)、[WinDF - NES](https://github.com/WinDF-NES)
 - 个人BiliBili：`Karlmayer`
 - 工作室Bilibili：`新启年工作室-NES`
 - 所属工作室：`新启年工作室（NewEraStudio - NES）`
