@@ -1,6 +1,7 @@
 # SevenEndpointSecurity
 
 - SevenEndpointSecurity 是一个运行于 Windows 用户态、结合 EPP 与 EDR 能力的开源终端安全项目。
+- 所需环境：Windows10/11 x64，管理员权限，Webview运行时
 
 ## 注意事项
 
@@ -62,7 +63,7 @@
 
 其中的扫描引擎和数据若有不足也请汇报；或者有更好的选择，可以告诉我们！
 
-- SevenEndpoint官方QQ群聊：[群聊](https://qm.qq.com/q/5PTqeSIfhm)
+- SevenEndpoint官方QQ群聊：[群聊](https://qm.qq.com/q/5PTqeSIfhm)快速获取最新版本
 - 开发者：[Karlmayer](https://github.com/Pexaccount)、[WinDF - NES](https://github.com/WinDF-NES)
 - 个人BiliBili：`Karlmayer`
 - 工作室Bilibili：`新启年工作室-NES`
