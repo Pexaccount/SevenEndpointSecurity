@@ -49,6 +49,17 @@
   .stat small svg{width:14px;height:14px}
   .stat b{font-size:21px;font-weight:650;display:block;margin-top:6px;transition:color .25s}
   .stat b.good{color:var(--ok)}.stat b.warn{color:var(--warn)}
+  /* ===== SevenAgent ETA hero (排版对齐 HeySafe Arc 横幅) ===== */
+  .hero{display:flex;align-items:center;gap:16px;padding:18px 24px;margin-bottom:16px}
+  .hero-ic{width:46px;height:46px;flex:none;border-radius:11px;background:#e8f7ee;display:flex;align-items:center;justify-content:center}
+  .hero-ic svg{width:27px;height:27px}
+  .hero-info{flex:1;min-width:0}
+  .hero-info b{font-size:15px;font-weight:650;display:block}
+  .hero-info p{color:var(--muted);font-size:12.5px;line-height:1.55;margin-top:3px;max-width:430px}
+  .hero-stat{text-align:right;min-width:120px}
+  .hero-stat b{font-size:27px;font-weight:700;line-height:1.1;display:block;font-variant-numeric:tabular-nums}
+  .hero-stat small{color:var(--muted);font-size:12px;display:block;margin-top:3px}
+  .hero-div{width:1px;height:42px;background:var(--border);flex:none}
   .row{display:flex;align-items:center;gap:12px;padding:11px 18px;border-bottom:1px solid var(--border);transition:background .15s}
   .row:last-child{border-bottom:none}
   .row:hover{background:#fafbfe}
@@ -99,7 +110,7 @@
   .overlay{position:fixed;inset:0;background:rgba(15,23,42,.42);display:none;align-items:center;justify-content:center;z-index:50;animation:fadeIn .18s ease}
   .overlay.on{display:flex}
   @keyframes fadeIn{from{opacity:0}to{opacity:1}}
-  .modal{background:var(--panel);border-radius:14px;width:640px;max-width:92vw;max-height:84vh;overflow-y:auto;box-shadow:0 18px 50px rgba(0,0,0,.28);animation:popIn .22s cubic-bezier(.2,.8,.3,1.15)}
+  .modal{background:var(--panel);border-radius:14px;width:640px;max-width:92vw;max-height:84vh;overflow-y:auto;box-shadow:0 18px 50px rgba(0,0,0,.28);animation:popIn .22s cubic-bezier(.2,.8,.3,1.15);display:flex;flex-direction:column}
   @keyframes popIn{from{opacity:0;transform:scale(.94) translateY(10px)}to{opacity:1;transform:none}}
   .modal .mhead{padding:16px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:11px}
   .modal .mhead .ic{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:none}
@@ -109,7 +120,6 @@
   .modal .mclose{margin-left:auto;border:none;background:#f1f5f9;border-radius:8px;width:28px;height:28px;cursor:pointer;color:var(--muted);font-size:15px;transition:background .15s}
   .modal .mclose:hover{background:#e2e8f0}
   .modal .msec{padding:13px 20px;border-bottom:1px solid var(--border)}
-  .modal .msec:last-child{border-bottom:none}
   .modal .msec h3{font-size:11.5px;color:var(--muted);letter-spacing:.5px;margin-bottom:7px;font-weight:600}
   .modal .kv{display:grid;grid-template-columns:96px 1fr;gap:5px 12px;font-size:13px}
   .modal .kv i{color:var(--muted);font-style:normal}
@@ -118,6 +128,26 @@
   .modal .net-tb{width:100%;border-collapse:collapse;font-size:12px;font-family:Consolas,monospace}
   .modal .net-tb th{text-align:left;color:var(--muted);padding:6px 10px;border-bottom:1px solid var(--border);font-family:"Segoe UI",sans-serif;font-size:11px;background:#fafbfc}
   .modal .net-tb td{padding:6px 10px;border-bottom:1px solid var(--border)}
+  /* 攻击链按钮: 详情弹窗右下角(用户要求 11-25, 放中间区块太丑) */
+  .modal .mfoot{padding:12px 20px;border-top:1px solid var(--border);text-align:right;display:none}
+  .chainbtn{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--border);background:#fff;border-radius:8px;padding:7px 15px;font-size:12.5px;font-weight:600;color:var(--accent);cursor:pointer;text-decoration:none;transition:background .15s,box-shadow .15s}
+  .chainbtn:hover{background:var(--accent-soft);box-shadow:0 2px 8px rgba(37,99,235,.15)}
+  .chainbtn svg{width:14px;height:14px}
+  /* 防护状态刷新按钮(点击重启 SevenAgent)+ 旋转动画(2026-12-01) */
+  .stat small .refresh{margin-left:auto;border:none;background:transparent;cursor:pointer;color:var(--muted);width:22px;height:22px;border-radius:6px;display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s;padding:0}
+  .stat small .refresh:hover{background:var(--accent-soft);color:var(--accent)}
+  .stat small .refresh svg{width:14px;height:14px}
+  .stat small .refresh.spin svg{animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  /* Detected Threats 行内操作组: 下拉选择器 + Apply 按钮(选择并点击, 用户要求) */
+  .act{display:flex;gap:6px;align-items:center;justify-content:flex-end}
+  .act select{background:#fff;border:1px solid var(--border);border-radius:7px;padding:4px 8px;font-size:11.5px;color:var(--text);cursor:pointer;outline:none;max-width:170px}
+  .act select:hover{border-color:var(--accent)}
+  .act .openbtn{white-space:nowrap}
+  /* Auto operation busy 态: 隐藏文字, 图标转圈(2026-12-02) */
+  .act .openbtn svg{width:13px;height:13px}
+  .act .openbtn.busy span{display:none}
+  .act .openbtn.busy svg{animation:spin .8s linear infinite}
 </style>
 </head>
 <body>
@@ -129,7 +159,9 @@
   <nav id="nav">
     <a data-p="dash" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>Dashboard</a>
     <a data-p="notis"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>Notifications</a>
+    <a data-p="events"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Events</a>
     <a data-p="inter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="4.9" y1="4.9" x2="19.1" y2="19.1"/></svg>Interceptions</a>
+    <a data-p="threats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Detected Threats</a>
     <a data-p="set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings</a>
     <a data-p="chains"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>Attack Chains</a>
     <a data-p="logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>Logs</a>
@@ -140,9 +172,26 @@
   <topbar><h1 id="pgtitle">Dashboard</h1><div class="conn" id="conn"><i></i><span id="connTxt">Connected</span></div></topbar>
   <main>
     <section class="page on" id="p-dash">
+      <!-- SevenAgent ETA 横幅卡(排版对齐参考: 图标+名称+中文注释+右侧两个大数字统计) -->
+      <div class="card hero">
+        <div class="hero-ic">
+          <!-- SevenAgent ETA 专属 SVG: 盾牌+行为脉冲 -->
+          <svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="M7.5 12h2l1.4-3.2 2.2 6.4 1.4-3.2H16.5" stroke-width="1.8"/>
+          </svg>
+        </div>
+        <div class="hero-info">
+          <b>SevenAgent ETA</b>
+          <p>Behavior-rule-driven behavior analysis engine. Watches running programs and command lines, correlates multi-signal time windows, and terminates the whole process chain once a threat is confirmed.</p>
+        </div>
+        <div class="hero-stat"><b id="st-rel">0</b><small>Released Events</small></div>
+        <div class="hero-div"></div>
+        <div class="hero-stat"><b id="st-blk" style="color:var(--bad)">0</b><small>Blocked Threats</small></div>
+      </div>
       <div class="grid g4">
-        <div class="card"><div class="stat"><small><svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>PROTECTION</small><b class="good" id="st-prot">Active</b></div></div>
-        <div class="card"><div class="stat"><small><svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><polyline points="9 14 12 11 15 14"/></svg>REALTIME FILE PROTECT</small><b class="good" id="st-file">Active</b></div></div>
+        <div class="card"><div class="stat"><small><svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>PROTECTION<button class="refresh" id="agentRestart" title="Restart SevenAgent and refresh status" style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button></small><b class="good" id="st-prot">-</b></div></div>
+        <div class="card"><div class="stat"><small><svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><polyline points="9 14 12 11 15 14"/></svg>REALTIME FILE PROTECT</small><b class="good" id="st-file">-</b></div></div>
         <div class="card"><div class="stat"><small><svg viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="4.9" y1="4.9" x2="19.1" y2="19.1"/></svg>INTERCEPTIONS</small><b id="st-inter">0</b></div></div>
         <div class="card"><div class="stat"><small><svg viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>UPTIME</small><b id="st-up">-</b></div></div>
       </div>
@@ -152,9 +201,23 @@
           <table><thead><tr><th>Time</th><th>Process</th><th>Action</th></tr></thead><tbody id="dash-inter"><tr><td colspan="3" class="empty">No interceptions</td></tr></tbody></table>
         </div>
       </div>
+      <!-- 统一事件流(2026-12-01): SevenAgent 消息 + 主防拦截/放行镜像, 放行就是放行拦截就是拦截 -->
+      <div class="card" style="margin-top:16px"><h2>Recent Events — live stream (Agent + Guard, releases &amp; blocks)</h2>
+        <table><thead><tr><th>Time</th><th>Status</th><th>Event</th><th>Detail</th><th>Score</th></tr></thead><tbody id="dash-events"><tr><td colspan="5" class="empty">No events yet</td></tr></tbody></table>
+      </div>
     </section>
     <section class="page" id="p-notis">
       <div class="card"><h2>Notifications (latest 200, click for details)</h2><div class="notis" id="notis"><div class="empty">No notifications yet</div></div></div>
+    </section>
+    <section class="page" id="p-events">
+      <div class="card"><h2>Unified Event Stream (latest 500 · Agent ETA messages + Guard interceptions &amp; releases)</h2>
+        <table><thead><tr><th>Time</th><th>Source</th><th>Status</th><th>Event</th><th>Detail</th><th>PID</th><th>Score</th></tr></thead><tbody id="events"><tr><td colspan="7" class="empty">No events yet</td></tr></tbody></table>
+      </div>
+    </section>
+    <section class="page" id="p-threats">
+      <div class="card"><h2>Detected Threats — tagged by the realtime guard (choose an action, then click Apply)</h2>
+        <table><thead><tr><th>Tagged At</th><th>Process</th><th>Path</th><th>Tag</th><th>Status</th><th>Action</th></tr></thead><tbody id="threats"><tr><td colspan="6" class="empty">No tagged threats</td></tr></tbody></table>
+      </div>
     </section>
     <section class="page" id="p-inter">
       <div class="card"><h2>Interception Records (latest 100)</h2>
@@ -170,7 +233,8 @@
       </div>
     </section>
     <section class="page" id="p-logs">
-      <div class="card"><h2>Runtime Logs (latest 300)</h2><div class="logs"><pre id="logs">Loading...</pre></div></div>
+      <div class="card"><h2>Runtime Logs (latest 300)</h2><div class="logs"><pre id="logs">Loading...</pre></div>
+    </div>
     </section>
   </main>
   <div class="foot">SevenEndpointSecurity · EDR / Endpoint · NewEra Studio · LocalHost Console (127.0.0.1 only)</div>
@@ -192,14 +256,18 @@
         <i>Status</i><b id="m-alive">-</b>
       </div>
     </div>
-    <div class="msec" id="m-chain-sec" style="display:none"><h3>ATTACK CHAIN</h3><div class="cmd"><a id="m-chain-link" href="#" target="_blank" style="color:#1d4ed8;font-weight:700;font-size:13px">打开攻击链 (View Attack Chain)</a></div></div>
     <div class="msec"><h3>COMMAND LINE</h3><div class="cmd" id="m-cmd">unavailable</div></div>
     <div class="msec"><h3>NETWORK CONNECTIONS</h3><div id="m-net"><div class="empty" style="padding:14px">No active connections</div></div></div>
+    <!-- 详情弹窗右下角动作区: Open Quarantine(隔离类通知) + Open Attack Chain(有溯源报告) -->
+    <div class="mfoot" id="m-actions" style="display:none;justify-content:flex-end;gap:10px">
+      <a class="chainbtn" id="m-qua-btn" href="#" style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg><span>Open Quarantine</span></a>
+      <a class="chainbtn" id="m-chain-link" href="#" target="_blank" style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span id="m-chain-txt">Open Attack Chain</span></a>
+    </div>
   </div>
 </div>
 <script>
 const LABELS = {
-  DefenseMode:["Defense Mode","No process scanning/interception — pure active defense + file protection"],
+  DefenseMode:["Only Defense Mode","No process scanning/interception — pure active defense + file protection"],
   high_sensitivity:["High Sensitivity","Lower detection threshold, higher detection rate"],
   auto_handle:["Auto Handle","Automatically quarantine detected threats"],
   enhanced_mode:["Enhanced Protection","Enable additional detection engines"],
@@ -212,7 +280,8 @@ const LABELS = {
   etw_telemetry:["Telemetry Intercept","Lightweight behavior telemetry rule intercept"],
   privacy_enabled:["Privacy","Never report file information"],
   edr_protect:["EDR Behavior Scoring","Score process file drops and suspicious paths"],
-  dll_sideload_protect:["DLL Sideload Intercept","Block unsigned non-system DLL loading into system processes"]
+  dll_sideload_protect:["DLL Sideload Intercept","Block unsigned non-system DLL loading into system processes"],
+  policy_autorepair:["Policy Auto Repair","Unlock CMD / Task Manager / Registry tools and repair security policy keys (first-use backup + MD5)"]
 };
 const MODEL_OPTIONS = [
   ["seven-v3-flash","SevenEngine V3 Flash (2 concurrent, default)"],
@@ -223,7 +292,7 @@ const MODEL_OPTIONS = [
   ["tanka2","Tanka2-Agent (DEF Project)"],
   ["seven","SevenEngine (legacy worker)"]
 ];
-const TITLES={dash:"Dashboard",notis:"Notifications",inter:"Interceptions",set:"Settings",chains:"Attack Chains",logs:"Logs"};
+const TITLES={dash:"Dashboard",notis:"Notifications",events:"Events",threats:"Detected Threats",inter:"Interceptions",set:"Settings",chains:"Attack Chains",logs:"Logs"};
 let LAST={},CUR='dash';
 function esc(s){const d=document.createElement('div');d.textContent=s==null?'':String(s);return d.innerHTML}
 document.getElementById('nav').addEventListener('click',e=>{
@@ -243,33 +312,158 @@ function notiIcon(c){
   if(c==='quar')return '<svg viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>';
   return '<svg viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/></svg>';
 }
+let notisSig='',notisDashSig='';
 function renderNotis(elId,list){
-  const box=document.getElementById(elId);if(!box)return;
   const l=(list||[]).slice(0,elId==='notis'?200:5);
+  const sig=JSON.stringify(l);
+  if(elId==='notis'){if(sig===notisSig)return;notisSig=sig;}
+  else{if(sig===notisDashSig)return;notisDashSig=sig;}
+  const box=document.getElementById(elId);if(!box)return;
   if(!l.length){box.innerHTML='<div class="empty">No notifications yet</div>';return}
   box.innerHTML=l.map((n,idx)=>{
     const c=notiClass(n.title);
-    return '<div class="noti" onclick="openDetail('+idx+')"><div class="ic">'+notiIcon(c)+'</div><div class="b"><b>'+esc(n.title)+'</b><p>'+esc(n.body)+'</p>'
+    return '<div class="noti" onclick="openDetail('+idx+')"><div class="ic">'+notiIcon(c)+'</div><div class="b"><b>'+esc(n.title)
+      +(n.action==='quarantined'?' <span class="pill quar">Quarantined</span>':'')+'</b><p>'+esc(n.body)+'</p>'
       +(n.name?'<small>Process: '+esc(n.name)+(n.pid?' · PID '+esc(n.pid):'')+(n.path?' · '+esc(n.path):'')+'</small>':'')
       +'<small>'+esc(n.time)+'</small></div></div>';
   }).join('');
 }
 let notiCache=[];
 function cacheNotis(list){notiCache=(list||[]).slice()}
+/* Threat type passes through as-is (console is all-English, tray excluded) */
+function thCN(t){if(t==null||t==='')return '';return String(t)}
+/* 动作 -> 中文 pill */
+function actPill(a){
+  a=String(a||'').toLowerCase();
+  if(a.includes('quar'))return '<span class="pill quar">Quarantined</span>';
+  if(a==='released')return '<span class="pill ok">Released</span>';
+  if(a.includes('block')||a.includes('terminat'))return '<span class="pill term">Terminated</span>';
+  return '<span class="pill exit">'+esc(a||'Unknown')+'</span>';
+}
+let interSig='',interDashSig='';
 function renderInter(list,elId,compact){
-  const tb=document.getElementById(elId);if(!tb)return;
   const l=(list||[]).slice(0,compact?5:100);
+  const sig=JSON.stringify(l);
+  if(compact){if(sig===interDashSig)return;interDashSig=sig;}
+  else{if(sig===interSig)return;interSig=sig;}
+  const tb=document.getElementById(elId);if(!tb)return;
   if(!l.length){tb.innerHTML='<tr><td colspan="'+(compact?3:6)+'" class="empty">No interceptions</td></tr>';return}
   tb.innerHTML=l.map(r=>{
-    const act=(r.action||'').toLowerCase().includes('quar')?'<span class="pill quar">Quarantined</span>':'<span class="pill term">Terminated</span>';
+    const act=actPill(r.action);
     if(compact)return '<tr><td>'+esc(r.time_str)+'</td><td>'+esc(r.name)+'</td><td>'+act+'</td></tr>';
-    return '<tr><td>'+esc(r.time_str)+'</td><td>'+esc(r.type)+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.path)+'</td><td>'+esc(r.threat_type)+(r.confidence?' ('+r.confidence+')':'')+'</td><td>'+act+'</td></tr>';
+    return '<tr><td>'+esc(r.time_str)+'</td><td>'+esc(r.type)+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.path)+'</td><td>'+esc(thCN(r.threat_type))+(r.confidence?' ('+esc(r.confidence)+')':'')+'</td><td>'+act+'</td></tr>';
   }).join('');
 }
+/* 统一事件流(2026-12-01): 放行就是放行, 拦截就是拦截 —— pill 按 action 如实区分 */
+function evtPill(e){
+  const a=String(e.action||'').toLowerCase();
+  if(a.includes('quar'))return '<span class="pill quar">Quarantined</span>';
+  if(e.blocked||a.includes('terminat')||a.includes('block'))return '<span class="pill term">Blocked</span>';
+  if(a.includes('releas'))return '<span class="pill ok">Released</span>';
+  return '<span class="pill exit">Reported</span>';
+}
+function evtRow(e,dash){
+  return '<tr'+(e.blocked?' style="background:#fff7f7"':'')+'><td>'+esc(e.time)+'</td>'
+    +(dash?'':'<td>'+esc((e.source||'agent').toUpperCase())+'</td>')
+    +'<td>'+evtPill(e)+'</td><td>'+esc(e.event)+'</td><td>'+esc(e.detail||'')+'</td>'
+    +(dash?'':'<td>'+esc(e.pid||'-')+'</td>')+'<td>'+esc(e.score||0)+'</td></tr>';
+}
+let eventsSig='',eventsDashSig='';
+function renderEvents(list){
+  const sig=JSON.stringify(list||[]);
+  if(sig===eventsSig)return;
+  eventsSig=sig;
+  const tb=document.getElementById('events');if(!tb)return;
+  const l=(list||[]).slice(0,500);
+  if(!l.length){tb.innerHTML='<tr><td colspan="7" class="empty">No events yet</td></tr>';return}
+  tb.innerHTML=l.map(e=>evtRow(e,false)).join('');
+}
+function renderDashEvents(list){
+  const sig=JSON.stringify(list||[]);
+  if(sig===eventsDashSig)return;
+  eventsDashSig=sig;
+  const tb=document.getElementById('dash-events');if(!tb)return;
+  const l=(list||[]).slice(0,10);
+  if(!l.length){tb.innerHTML='<tr><td colspan="5" class="empty">No events yet</td></tr>';return}
+  tb.innerHTML=l.map(e=>evtRow(e,true)).join('');
+}
+/* ===== Detected Threats 页(2026-12-01): 威胁标签列表 + 右侧下拉选择器 + Apply ===== */
+let threatCache=[];
+let threatSig='';
+function renderThreats(list){
+  /* 数据未变不重绘: 1.5s 轮询曾打断下拉选择/点击 Apply(用户反馈), 仅在列表真正变化时重建 DOM */
+  const sig=JSON.stringify(list||[]);
+  if(sig===threatSig)return;
+  threatSig=sig;
+  threatCache=(list||[]).slice();
+  const tb=document.getElementById('threats');if(!tb)return;
+  const l=threatCache.slice(0,200);
+  if(!l.length){tb.innerHTML='<tr><td colspan="6" class="empty">No tagged threats</td></tr>';return}
+  tb.innerHTML=l.map((t,i)=>{
+    const st=t.alive?'<span class="pill term">Running</span>':'<span class="pill exit">Terminated</span>';
+    const nm=String(t.path||'').split('\\').pop();
+    return '<tr><td>'+esc(t.time_str)+'</td><td>'+esc(nm)+'</td><td>'+esc(t.path)+'</td><td>'+esc(t.tag)+'</td><td>'+st+'</td>'
+      +'<td><div class="act"><select id="tsel-'+i+'" title="Choose an action, then click Apply">'
+      +'<option value="eliminate_terminated">Eliminate Terminated</option>'
+      +'<option value="terminate_eliminate">Terminate &amp; Eliminate</option>'
+      +'<option value="remove_tag">Remove Tag</option>'
+      +'</select><button class="openbtn" onclick="threatAct('+i+')">Apply</button>'
+      +'<button class="openbtn auto" id="tauto-'+i+'" title="Directly quarantine the threat file" onclick="threatAuto('+i+')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg><span>Auto operation</span></button></div></td></tr>';
+  }).join('');
+}
+async function threatAct(i){
+  const t=threatCache[i];if(!t)return;
+  const sel=document.getElementById('tsel-'+i);if(!sel)return;
+  const act=sel.value;
+  if(act==='remove_tag'&&!confirm('Remove tag and skip interception for this session?\n'+t.path))return;
+  if(act==='terminate_eliminate'&&!confirm('Terminate the running process and eliminate the record?\n'+t.path))return;
+  try{
+    const r=await fetch('/api/threats/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:act,path:t.path})});
+    const j=await r.json();
+    if(!j.ok)alert('Action failed: '+(j.error||'unknown error'));
+  }catch(e){alert('Request failed: '+e)}
+  load();
+}
+/* Auto operation(2026-12-02): 一键直接隔离威胁文件 —— busy 转圈, 完成后该威胁行随数据刷新消失 */
+async function threatAuto(i){
+  const t=threatCache[i];if(!t)return;
+  const btn=document.getElementById('tauto-'+i);if(!btn)return;
+  if(btn.classList.contains('busy'))return;
+  btn.classList.add('busy');
+  try{
+    const r=await fetch('/api/threats/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'auto_quarantine',path:t.path})});
+    const j=await r.json();
+    if(!j.ok){alert('Auto operation failed: '+(j.error||'unknown error'));btn.classList.remove('busy');return}
+    if(j.quarantine==='failed'||String(j.quarantine||'').indexOf('error')===0){alert('Quarantine failed: '+j.quarantine);btn.classList.remove('busy');return}
+  }catch(e){alert('Request failed: '+e);btn.classList.remove('busy');return}
+  load();   /* 处理完成: 标签/记录已清 -> 下次渲染该威胁行消失 */
+}
+/* 防护状态卡(2026-12-01): Active 随主防真实信息决定; SevenAgent 未就绪 = Partially enabled(橙)。
+   刷新按钮只在非 Active 状态出现(用户要求: 正常状态没有按钮) */
+function renderProtection(p){
+  const el=document.getElementById('st-prot'),fi=document.getElementById('st-file'),
+        btn=document.getElementById('agentRestart');
+  if(el){
+    if(p&&p.realtime==='active'){el.textContent='Active';el.className='good'}
+    else{el.textContent='Partially enabled';el.className='warn'}
+  }
+  if(fi){
+    if(p&&p.file_protect==='active'){fi.textContent='Active';fi.className='good'}
+    else{fi.textContent='Not Enabled';fi.className=''}
+  }
+  if(btn)btn.style.display=(p&&p.realtime!=='active')?'flex':'none';
+}
+/* 刷新按钮: 点击尝试重启 SevenAgent 并自动刷新状态(状态本身也随 1.5s 轮询自动刷新) */
+document.getElementById('agentRestart').addEventListener('click',async()=>{
+  const btn=document.getElementById('agentRestart');
+  btn.classList.add('spin');
+  try{await fetch('/api/agent/restart',{method:'POST'})}catch(e){}
+  setTimeout(()=>{btn.classList.remove('spin');load()},1200);
+});
 function renderSettings(s){
   const box=document.getElementById('settings');
   const selOpt=(MODEL_OPTIONS.find(o=>o[0]===s.scan_model)||MODEL_OPTIONS[0]);
-  let html='<div class="row spec"><div class="info"><b>Scan Model</b><span>Xdows Model 调用器 By Shiyi — switching kills the old worker, next scan spawns the new one</span></div>'
+  let html='<div class="row spec"><div class="info"><b>Scan Model</b><span>Xdows Model caller by Shiyi — switching kills the old worker, next scan spawns the new one</span></div>'
     +'<select id="modelSel" style="background:#fff;border:1px solid var(--border);border-radius:8px;padding:6px 10px;font-size:12.5px;color:var(--text);cursor:pointer;outline:none;max-width:230px">'
     +MODEL_OPTIONS.map(o=>'<option value="'+o[0]+'"'+(o[0]===s.scan_model?' selected':'')+'>'+esc(o[1])+'</option>').join('')
     +'</select></div>';
@@ -324,12 +518,13 @@ async function openDetail(idx){
   document.getElementById('m-cmd').textContent='loading…';
   document.getElementById('m-net').innerHTML='<div class="empty" style="padding:14px">loading…</div>';
   ovl.classList.add('on');
-  // 攻击链: 该通知关联 PID 有溯源报告则显示"打开攻击链"
-  const csec=document.getElementById('m-chain-sec'),clink=document.getElementById('m-chain-link');
-  csec.style.display='none';
+  // 右下角动作区: Open Quarantine(通知 action=quarantined) + Open Attack Chain(该 PID 有溯源报告)
+  const act=document.getElementById('m-actions'),qbtn=document.getElementById('m-qua-btn'),clink=document.getElementById('m-chain-link'),ctxt=document.getElementById('m-chain-txt');
+  qbtn.style.display='none';clink.style.display='none';act.style.display='none';
+  if(n.action==='quarantined'){qbtn.style.display='inline-flex';act.style.display='flex';}
   if(n.pid){fetch('/api/chains?pid='+encodeURIComponent(n.pid)).then(r=>r.json()).then(j=>{
     if(j.ok&&j.chains&&j.chains.length){clink.href='/line/'+encodeURIComponent(j.chains[0].file);
-      clink.textContent='打开攻击链 (generated '+j.chains[0].mtime+')';csec.style.display='block';}}).catch(()=>{})}
+      ctxt.textContent='Open Attack Chain (generated '+j.chains[0].mtime+')';clink.style.display='inline-flex';act.style.display='flex';}}).catch(()=>{})}
   const pid=n.pid||0;
   if(!pid){document.getElementById('m-alive').innerHTML='<span class="pill exit">No PID</span>';document.getElementById('m-cmd').textContent='unavailable';return}
   try{
@@ -351,6 +546,12 @@ async function openDetail(idx){
   }
 }
 function closeModal(){document.getElementById('ovl').classList.remove('on')}
+/* Open Quarantine: 请求主程序经 GUI 队列弹出隔离区对话框(与托盘菜单同路) */
+document.getElementById('m-qua-btn').addEventListener('click',async e=>{
+  e.preventDefault();
+  try{await fetch('/api/quarantine/open',{method:'POST'})}catch(err){}
+  closeModal();
+});
 document.getElementById('ovl').addEventListener('click',e=>{if(e.target===document.getElementById('ovl'))closeModal()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
 async function load(){
@@ -361,10 +562,17 @@ async function load(){
     if(JSON.stringify(j.settings)!==JSON.stringify(LAST)){LAST=j.settings;renderSettings(j.settings)}
     cacheNotis(j.notifications);
     renderNotis('notis',j.notifications);renderNotis('dash-notis',j.notifications);
+    renderEvents(j.events);
+    renderDashEvents(j.events);
+    renderThreats(j.threats);
     renderInter(j.interceptions,'inter',false);renderInter(j.interceptions,'dash-inter',true);
     const st=j.stats||{};
+    if(st.protection)renderProtection(st.protection);
     document.getElementById('st-inter').textContent=st.interception_count||0;
     document.getElementById('st-up').textContent=fmtUp(st.uptime_sec||0);
+    // SevenAgent ETA 横幅统计
+    document.getElementById('st-rel').textContent=(st.released_count||0).toLocaleString();
+    document.getElementById('st-blk').textContent=(st.blocked_count||0).toLocaleString();
     const ch=j.chains||[];
     const tb=document.getElementById('chains');
     tb.innerHTML=ch.length?ch.map(c=>'<tr><td>'+esc(c.file)+'</td><td>'+esc(c.mtime)+'</td><td><button class="openbtn" onclick="window.open(\'/chain/'+encodeURIComponent(c.file)+'\',\'_blank\')">Open</button></td></tr>').join('')

@@ -1,0 +1,1471 @@
+{
+ "version": "1.0",
+ "_doc": "Elastic protections-artifacts behavior rules (Elastic License v2) migrated to SevenEndPoint telemetry schema 2026-11-26. action=log observe only; category=File; source=behavior/rules/windows; cmdline-covered rules are in SevenAgent/agent_rules.json.",
+ "rules": [
+  {
+   "id": "Elastic.DownloadofScreenConnectRMMInstallerfromSuspiciousURL",
+   "_note": "Download of ScreenConnect RMM Installer from Suspicious URL",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 0807172b-3c6b-495c-a10c-d1396b53088c",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\**\\ScreenConnect.ClientSetup*"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionofaFileWrittenbyaSignedBinaryProxy",
+   "_note": "Execution of a File Written by a Signed Binary Proxy",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ccbc4a79-3bae-4623-aaef-e28a96bf538b",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Program Files (x86)\\*.exe",
+    "?:\\Program Files\\*.exe"
+   ]
+  },
+  {
+   "id": "Elastic.RemcosRATINETCookiesFileDeletion",
+   "_note": "Remcos RAT INETCookies File Deletion",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections cf7592cc-6954-4973-92ee-213c5eea0fa5",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\AppData\\Local\\Microsoft\\Windows\\INetCookies\\container.dat",
+    "?:\\**\\container.dat"
+   ]
+  },
+  {
+   "id": "Elastic.AccessAttempttoNonExistingCryptocurrencyWallet",
+   "_note": "Access Attempt to Non Existing Cryptocurrency Wallet",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ae071666-e38b-4309-9714-0d014befa01e",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "*\\ElectronCash\\wallets*",
+    "*\\Electrum-LTC\\wallets*",
+    "*\\Electrum\\wallets*",
+    "*\\Ethereum\\keystore*",
+    "*\\Exodus\\exodus.wallet*",
+    "*\\Bitcoin\\wallets*",
+    "?:\\**\\desktop.ini"
+   ]
+  },
+  {
+   "id": "Elastic.AccesstoBrowserCredentialsfromSuspiciousMemory",
+   "_note": "Access to Browser Credentials from Suspicious Memory",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 808395cd-fb50-4eba-846c-aabcf212c256",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\AppData\\Local\\Google\\Chrome\\User Data\\Local State",
+    "?:\\Users\\*\\AppData\\Local\\Microsoft\\Edge\\User Data\\Local State",
+    "?:\\users\\*\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Login Data",
+    "?:\\Users\\*\\AppData\\Local\\Microsoft\\Edge\\User Data\\Default\\Login Data",
+    "?:\\Users\\*\\AppData\\Roaming\\arduino-ide\\Local State",
+    "?:\\users\\*\\ebwebview\\local state",
+    "?:\\**\\logins.json",
+    "?:\\**\\cert?.db",
+    "?:\\**\\key?.db",
+    "?:\\**\\signons.sqlite"
+   ]
+  },
+  {
+   "id": "Elastic.FailedAccessAttempttoWebBrowserFiles",
+   "_note": "Failed Access Attempt to Web Browser Files",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ebbb46d3-eb7f-4247-88fe-9bc5525443b3",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\AppData\\Local\\Google\\Chrome\\User Data\\Local State",
+    "?:\\Users\\*\\AppData\\Local\\Microsoft\\Edge\\User Data\\Local State",
+    "?:\\users\\*\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Login Data",
+    "?:\\Users\\*\\AppData\\Local\\Microsoft\\Edge\\User Data\\Default\\Login Data",
+    "?:\\Users\\*\\AppData\\Local\\Temp\\GoogleChromePortable\\profile\\Default\\Login Data",
+    "?:\\**\\logins.json",
+    "?:\\**\\cert?.db",
+    "?:\\**\\key?.db",
+    "?:\\**\\signons.sqlite"
+   ]
+  },
+  {
+   "id": "Elastic.LSADumpviaWindowsErrorReporting",
+   "_note": "LSA Dump via Windows Error Reporting",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 19cd9212-034a-4835-a0a9-617299b94060",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\**\\lsass*.dmp"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialBrowserCredentialsStealer",
+   "_note": "Potential Browser Credentials Stealer",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d154bb87-dc5d-4e6e-8be8-24f631ef09ff",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\**\\creditcards.db",
+    "?:\\**\\passwords.db",
+    "?:\\**\\autofilldata.db",
+    "?:\\**\\Google_Chome_Default.txt"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialCredentialAccessviaWindowsCredentialHistory",
+   "_note": "Potential Credential Access via Windows Credential History",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ce8a6302-7248-457a-8427-3d6bad14e2f0",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\AppData\\*\\Microsoft\\Protect\\CREDHIST"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialDiscoveryofDPAPIMasterKeys",
+   "_note": "Potential Discovery of DPAPI Master Keys",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 84bbe951-5141-4eb3-b9cf-8dfeea62a94e",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\svc_*",
+    "?:\\**\\desktop.ini",
+    "?:\\**\\.fdignore",
+    "?:\\**\\.rgignore",
+    "?:\\**\\.ignore"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialDiscoveryofWindowsCredentialManagerStore",
+   "_note": "Potential Discovery of Windows Credential Manager Store",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections cc60be0e-2c6c-4dc9-9902-e97103ff8df9",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\**\\desktop.ini",
+    "?:\\**\\.ignore",
+    "?:\\**\\.rgignore",
+    "?:\\**\\.gitignore"
+   ]
+  },
+  {
+   "id": "Elastic.SensitiveFileAccessbyanUnsignedProcess",
+   "_note": "Sensitive File Access by an Unsigned Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections a05ce4c0-ce89-47ab-9ca0-ecf2b3a9e5a4",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "C:\\USERS\\*\\APPDATA\\*\\MICROSOFT\\PROTECT\\S-1-5-21*",
+    "C:\\USERS\\*\\APPDATA\\*\\MICROSOFT\\PROTECT\\S-1-12-1*",
+    "C:\\Windows\\System32\\config\\RegBack\\SECURITY",
+    "?:\\**\\desktop.ini",
+    "?:\\**\\.ignore",
+    "?:\\**\\.rgignore",
+    "?:\\**\\.gitignore"
+   ]
+  },
+  {
+   "id": "Elastic.SensitiveFileAccessCloudCredentials",
+   "_note": "Sensitive File Access - Cloud Credentials",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 39f60a36-8c5a-4703-8576-ad3e8c800a0f",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\users\\*\\AppData\\*\\gcloud\\credentials.db",
+    "?:\\users\\*\\AppData\\*\\gcloud\\legacy_credentials",
+    "?:\\users\\*\\AppData\\*\\gcloud\\access_tokens.db",
+    "?:\\users\\*\\.azure\\accessTokens.json",
+    "?:\\users\\*\\.azure\\azureProfile.json",
+    "?:\\users\\*\\.azure\\msal_token_cache.json"
+   ]
+  },
+  {
+   "id": "Elastic.SensitiveFileAccessRemoteDesktopConnectionManager",
+   "_note": "Sensitive File Access - Remote Desktop Connection Manager",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 934232e5-66d3-4e80-a4ee-a9f1b7d2a7bc",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\AppData\\Local\\*\\Remote Desktop Connection Manager\\RDCMan.settings"
+   ]
+  },
+  {
+   "id": "Elastic.SensitiveFileAccessUnattendedPanther",
+   "_note": "Sensitive File Access - Unattended Panther",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 52e4ad92-e09b-4331-b827-cd0f2cbaf576",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Windows\\Panther\\Unattend.xml",
+    "?:\\Windows\\Panther\\Unattended.xml",
+    "?:\\Windows\\Panther\\Unattend\\Unattended.xml",
+    "?:\\Windows\\Panther\\Unattend\\Unattend.xml",
+    "?:\\Windows\\System32\\Sysprep\\unattend.xml",
+    "?:\\Windows\\System32\\Sysprep\\Panther\\unattend.xml"
+   ]
+  },
+  {
+   "id": "Elastic.SensitiveHiveAccessviaRegistryBackup",
+   "_note": "Sensitive Hive Access via Registry Backup",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 87a465e3-b8a2-4df7-9590-86782aa0546c",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Windows\\System32\\config\\RegBack\\SECURITY",
+    "?:\\Windows\\System32\\config\\RegBack\\SYSTEM"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousAccesstoActiveDirectoryDatabaseFile",
+   "_note": "Suspicious Access to Active Directory Database File",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d66765b8-010b-4a40-ab62-1d8f13a44878",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "*\\Windows\\NTDS\\ntds.dit"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousAccesstoCryptocurrencyWalletFiles",
+   "_note": "Suspicious Access to Cryptocurrency Wallet Files",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c4c69f61-db49-4e05-adea-82122e889044",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "*\\ElectronCash\\wallets*",
+    "*\\Electrum-LTC\\wallets*",
+    "*\\Electrum\\wallets*",
+    "*\\Ethereum\\keystore*",
+    "*\\Exodus\\exodus.wallet*",
+    "*\\Bitcoin\\wallets*"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousAccesstoWebBrowserCredentialStores",
+   "_note": "Suspicious Access to Web Browser Credential Stores",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 03758167-3eed-465f-9174-b284d599036d",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\AppData\\Local\\*\\User Data\\Default\\Login Data",
+    "?:\\Users\\*\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\*default*\\logins.json",
+    "?:\\Users\\*\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\*default*\\cookies.sqlite"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousVaultFilesAccessviaRPC",
+   "_note": "Suspicious Vault Files Access via RPC",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections e868a43a-9004-4aa0-951c-2d63252ac3d8",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\**\\desktop.ini"
+   ]
+  },
+  {
+   "id": "Elastic.WebBrowserCredentialAccessviaScriptingUtility",
+   "_note": "Web Browser Credential Access via Scripting Utility",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 215d1262-984e-4ffc-8e26-f568ed77b3cb",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\AppData\\Local\\Google\\Chrome\\User Data\\Local State",
+    "?:\\Users\\*\\AppData\\Local\\Microsoft\\Edge\\User Data\\Local State",
+    "?:\\users\\*\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Login Data",
+    "?:\\Users\\*\\AppData\\Local\\Microsoft\\Edge\\User Data\\Default\\Login Data"
+   ]
+  },
+  {
+   "id": "Elastic.WebBrowserCredentialAccessviaUnsignedProcess",
+   "_note": "Web Browser Credential Access via Unsigned Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9ed4ee4a-bc91-4d38-b6dd-11467b774460",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\AppData\\Local\\Google\\Chrome\\User Data\\Local State",
+    "?:\\Users\\*\\AppData\\Local\\Microsoft\\Edge\\User Data\\Local State",
+    "?:\\users\\*\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Login Data",
+    "?:\\Users\\*\\AppData\\Local\\Microsoft\\Edge\\User Data\\Default\\Login Data",
+    "?:\\**\\logins.json",
+    "?:\\**\\cert?.db",
+    "?:\\**\\key?.db",
+    "?:\\**\\signons.sqlite"
+   ]
+  },
+  {
+   "id": "Elastic.WebCredentialAccessviaInjectedBrowser",
+   "_note": "Web Credential Access via Injected Browser",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8d9b900c-b79e-43cb-83ad-7b2ec3325f13",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\AppData\\Local\\Google\\Chrome\\User Data\\Local State",
+    "?:\\Users\\*\\AppData\\Local\\Microsoft\\Edge\\User Data\\Local State",
+    "?:\\Users\\*\\AppData\\Local\\Google\\Chrome\\User Data\\*\\Login Data",
+    "?:\\Users\\*\\AppData\\Local\\Microsoft\\Edge\\User Data\\*\\Login Data",
+    "?:\\Users\\*\\AppData\\Local\\Google\\Chrome\\User Data\\*\\Network\\Cookies",
+    "?:\\Users\\*\\AppData\\Local\\Microsoft\\Edge\\User Data\\*\\Network\\Cookies"
+   ]
+  },
+  {
+   "id": "Elastic.DLLSideLoadingviaaCopiedMicrosoftExecutable",
+   "_note": "DLL Side Loading via a Copied Microsoft Executable",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d84090d7-91e4-4063-84c1-c1f410dd717b",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Program Files*\\Microsoft\\EdgeUpdate\\*\\MicrosoftEdgeUpdateComRegisterShell*.exe",
+    "?:\\Program Files*\\Common Files\\microsoft shared\\ClickToRun\\Updates\\*\\OfficeClickToRun.exe",
+    "C:\\SuperGrate\\mighost.exe",
+    "?:\\**\\DismHost.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionviaInternetExplorerExporter",
+   "_note": "Execution via Internet Explorer Exporter",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections e13a65b7-f46f-4c7f-85cf-7e59170071fa",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Program Files (x86)\\*.dll",
+    "?:\\Program Files\\*.dll",
+    "?:\\**\\sqlite3.dll",
+    "?:\\**\\mozcrt19.dll",
+    "?:\\**\\mozsqlite3.dll"
+   ]
+  },
+  {
+   "id": "Elastic.ManagedNETCodeExecutionviaWindowsScriptInterpreter",
+   "_note": "Managed .NET Code Execution via Windows Script Interpreter",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5a898048-d98c-44c6-b7ba-f63a31eb3571",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\Microsoft\\CLR_*\\UsageLogs\\*.exe.log",
+    "?:\\**\\wscript.exe.log",
+    "?:\\**\\cscript.exe.log",
+    "?:\\**\\mshta.exe.log",
+    "?:\\**\\wmic.exe.log"
+   ]
+  },
+  {
+   "id": "Elastic.ModuleStompingfromaCopiedLibrary",
+   "_note": "Module Stomping from a Copied Library",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c3758f2c-66d5-4cbe-820f-1c6207c6e341",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Program Files (x86)\\Web Components\\NetStream.dll",
+    "C:\\WINDOWS\\system32\\myah0.cpl"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialEvasionviaOversizedImageLoad",
+   "_note": "Potential Evasion via Oversized Image Load",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 65a402ff-904b-4d14-b7aa-fa0c5ae575f8",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "C:\\ProgramData\\*\\PyQt5\\Qt5\\bin\\Qt5WebEngineCore.dll"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialInitialAccessviaDLLSearchOrderHijacking",
+   "_note": "Potential Initial Access via DLL Search Order Hijacking",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ddc4fa22-4675-44c0-a813-e786e638d7e0",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\AppData\\*\\Microsoft\\OneDrive\\*.dll",
+    "?:\\Users\\*\\AppData\\*\\Microsoft OneDrive\\*.dll",
+    "?:\\Users\\*\\AppData\\*\\Microsoft\\Teams\\*.dll",
+    "?:\\Users\\*\\AppData\\Local\\slack\\app-*\\*.dll",
+    "?:\\Users\\*\\AppData\\Local\\*\\Well Known Domains\\*\\well_known_domains.dll"
+   ]
+  },
+  {
+   "id": "Elastic.QoSPolicyGroupPolicyRegistryOverwriteviaWMI",
+   "_note": "QoS Policy Group Policy Registry Overwrite via WMI",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 0c206fcc-ad17-4aee-84df-767ab74c28a1",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Windows\\System32\\GroupPolicy\\Machine\\Registry.pol"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousAppDomainManagerConfigurationFile",
+   "_note": "Suspicious AppDomain Manager Configuration File",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections cf9ea814-1e87-4a99-943d-81ec4a996144",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\**\\*.exe.config"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutionfromaMountedDevice",
+   "_note": "Suspicious Execution from a Mounted Device",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 42d2bbfb-a2fb-4327-b701-89ead6044ca1",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\AppData\\Roaming\\Microsoft\\Windows\\Recent\\*.vhd.lnk",
+    "?:\\Users\\*\\AppData\\Roaming\\Microsoft\\Windows\\Recent\\*.iso.lnk"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousPowerShellConsoleHistoryDeletion",
+   "_note": "Suspicious PowerShell Console History Deletion",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections feb6d562-7c15-412a-8be1-48d93f382028",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\**\\ConsoleHost_history.txt"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialBrowserInformationDiscovery",
+   "_note": "Potential Browser Information Discovery",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b66bbe30-dd0a-4c79-ade4-2700930f8c09",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\users\\*\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\History",
+    "?:\\users\\*\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Bookmarks",
+    "?:\\users\\*\\appdata\\local\\microsoft\\edge\\user data\\default\\History",
+    "?:\\users\\*\\appdata\\local\\microsoft\\edge\\user data\\default\\Bookmarks",
+    "?:\\Users\\*\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\*.default*\\places.sqlite",
+    "?:\\Users\\*\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\*.default*\\formhistory.sqlite"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionfromaPasswordProtectedSelfExtractingArchive",
+   "_note": "Execution from a Password Protected Self Extracting Archive",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 559bb183-f343-4ad6-926f-144db38018d6",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\**\\*_sfx_access_check*"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionofaDownloadedWindowsScriptviaExplorer",
+   "_note": "Execution of a Downloaded Windows Script via Explorer",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d8e8168f-3f1f-4e03-a069-a36879bde0f9",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\**\\*:Zone.Identifier"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionofaFileWrittenbyWindowsScriptHost",
+   "_note": "Execution of a File Written by Windows Script Host",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 49e47c2a-307f-4591-939a-dfdae6e5156c",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Program Files (x86)\\*.exe",
+    "?:\\Program Files\\*.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionofaWindowsScriptFileWrittenbyaSuspiciousProcess",
+   "_note": "Execution of a Windows Script File Written by a Suspicious Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections dc9c8c7c-f398-401f-804a-325570a5f167",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "C:\\Project\\*.vbs",
+    "C:\\WINDOWS\\TEMP\\*.vbs"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialObfuscatedScriptExecution",
+   "_note": "Potential Obfuscated Script Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections a279fa6c-61eb-49ea-926e-704db27855e8",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\**\\ifa-PMS.hta",
+    "?:\\**\\aws-lsp-codewhisperer.js"
+   ]
+  },
+  {
+   "id": "Elastic.ScriptExecutionviaAPDSXSSInjection",
+   "_note": "Script Execution via APDS XSS Injection",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c1b4893e-49cb-4003-8e88-a7305c6bbf6d",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Windows\\System32\\apds.dll"
+   ]
+  },
+  {
+   "id": "Elastic.ShellExecutionviaWindowsShortcutFile",
+   "_note": "Shell Execution via Windows Shortcut File",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 1a88b997-bcae-430a-8a24-7378e8bf5cc4",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\*\\Temp\\BNZ.*",
+    "?:\\*\\AppData\\Local\\Temp\\Temp?_*.lnk"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousWindowsShortcutFileCreationorModification",
+   "_note": "Suspicious Windows Shortcut File Creation or Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections bc8949e6-98e0-4b50-96d4-88fdbb29f0d4",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\**\\*.pdf.lnk",
+    "?:\\**\\*.doc.lnk",
+    "?:\\**\\*.docx.lnk",
+    "?:\\**\\*.ppt.lnk"
+   ]
+  },
+  {
+   "id": "Elastic.InhibitSystemRecoveryFollowedbyaSuspiciousFileRename",
+   "_note": "Inhibit System Recovery Followed by a Suspicious File Rename",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 92f114fb-7113-4e82-b021-6c2c4ca0a507",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Config.Msi\\*.rbf"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialDatawipingAttackBehavior",
+   "_note": "Potential Data wiping Attack Behavior",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c8776070-eca6-4370-8438-f2b6282615ef",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\steamapps\\downloading\\*.txt"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialRansomwareNoteFile",
+   "_note": "Potential Ransomware Note File",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5dba1130-72df-46f1-b581-18d9c866cb23",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Program Files (x86)\\Titus\\BACKUP\\readme.txt",
+    "C:\\WINDOW~1\\GUESTA~*\\FindVolume\\DATALOSS_WARNING_README.txt",
+    "C:\\ProWin22\\bgupdate\\working\\32bit\\taxdataconversion\\README.txt",
+    "?:\\**\\*read*me*",
+    "?:\\**\\*unlock*",
+    "?:\\**\\*RECOVER*"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialRansomwareNoteFileviaSMB",
+   "_note": "Potential Ransomware Note File via SMB",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 47356607-cb03-476d-b722-5199246904fe",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\**\\*read*me*",
+    "?:\\**\\*lock*",
+    "?:\\**\\*RECOVER*"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousCriticalSystemFilesModification",
+   "_note": "Suspicious Critical System Files Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections e2c925f7-fccb-4199-a345-cab12acedab0",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "C:\\Windows\\System32\\winload.exe",
+    "C:\\Windows\\System32\\winload.efi",
+    "C:\\Windows\\System32\\ntoskrnl.exe",
+    "C:\\Windows\\Boot\\PCAT\\bootmgr",
+    "C:\\Windows\\System32\\Boot\\winload.efi",
+    "C:\\Windows\\System32\\Boot\\winload.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionfromaDownloadedISOFile",
+   "_note": "Execution from a Downloaded ISO File",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections df9cc41e-4686-4aa0-8f79-60055dd01812",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\AppData\\Local\\Temp\\Temp?_*",
+    "?:\\**\\*:Zone.Identifier"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialCVE202421412Exploitation",
+   "_note": "Potential CVE-2024-21412 Exploitation",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ad1cd9c5-f440-4f70-baa9-3f262d5ea414",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\WINDOWS\\*\\TfsStore\\Tfs_DAV\\{*}.url"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialExecutionviaArchiveExploit",
+   "_note": "Potential Execution via Archive Exploit",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections a8e974cd-e811-4321-bf89-e22d0252c8c3",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\**\\desktop.ini"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialExecutionviaLNKStomping",
+   "_note": "Potential Execution via LNK Stomping",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 27d1b0dc-a50c-4e7b-9ec5-961351fbe819",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\Downloads\\*.lnk",
+    "?:\\Users\\*\\AppData\\Local\\Temp\\*.lnk"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialInitialAccessviaRogueRDPServer",
+   "_note": "Potential Initial Access via Rogue RDP Server",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 4c6cea1d-7c50-4d83-861b-3fee8c079d97",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\Desktop\\*.lnk",
+    "?:\\Program Files*",
+    "?:\\**\\*.exe.config"
+   ]
+  },
+  {
+   "id": "Elastic.RunDLL32Regsvr32LoadsDroppedExecutable",
+   "_note": "RunDLL32/Regsvr32 Loads Dropped Executable",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 901f0c30-a7c5-40a5-80e3-a50c6744632f",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "C:\\Development\\Components\\*.dll"
+   ]
+  },
+  {
+   "id": "Elastic.ShortcutFileModificationviaMacroEnabledDocument",
+   "_note": "Shortcut File Modification via Macro Enabled Document",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9b13e135-51b4-4e4d-ac46-bb2e479438a6",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\Desktop\\*.lnk",
+    "?:\\Users\\*\\Desktop\\*\\*.lnk"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousShortcutFileOverwrite",
+   "_note": "Suspicious Shortcut File Overwrite",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7e1113a3-8f6a-4450-a95e-343c0c75a639",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\Downloads\\*.lnk",
+    "?:\\Users\\*\\AppData\\Local\\Temp\\*.lnk"
+   ]
+  },
+  {
+   "id": "Elastic.OfficeApplicationStartupviaTemplateFileModification",
+   "_note": "Office Application Startup via Template File Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 608eae71-6797-4ded-bfaa-41bcb17a8498",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "C:\\Users\\*\\AppData\\Roaming\\Microsoft\\Templates\\Normal.dotm",
+    "C:\\Users\\*\\AppData\\Roaming\\Microsoft\\Excel\\XLSTART\\PERSONAL.XLSB"
+   ]
+  },
+  {
+   "id": "Elastic.PersistenceviaExtensibleFirmwareModification",
+   "_note": "Persistence via Extensible Firmware Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 22fbd47a-8c72-4117-9355-f07fdcd9c0f4",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "\\Device\\HarddiskVolume*\\EFI\\Microsoft\\Boot\\SecConfig.efi",
+    "\\Device\\HarddiskVolume*\\EFI\\*.log",
+    "\\Device\\HarddiskVolume*\\EFI\\Microsoft\\Recovery\\BCD.LOG"
+   ]
+  },
+  {
+   "id": "Elastic.ScheduledTaskCreationbyanUnusualProcess",
+   "_note": "Scheduled Task Creation by an Unusual Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections cb5fdbe3-84fa-4277-a967-1ffc0e8d3d25",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\WINDOWS\\System32\\Tasks\\PSWindowsUpdate",
+    "?:\\Windows\\System32\\Tasks\\npcapwatchdog",
+    "?:\\Windows\\System32\\Tasks\\ChocoUpgrade",
+    "?:\\Windows\\System32\\Tasks\\ansible-ansible.windows.win_updates",
+    "?:\\**\\Microsoft Office 1? Sync Maintenance for *",
+    "?:\\**\\OneDrive Standalone Update Task-S-1-5-21-*"
+   ]
+  },
+  {
+   "id": "Elastic.StartupPersistenceviaMicrosoftOfficeDescendantProcess",
+   "_note": "Startup Persistence via Microsoft Office Descendant Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c01cddb6-bbcf-437c-8256-6b4d44c6bdc3",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\**\\desktop.ini"
+   ]
+  },
+  {
+   "id": "Elastic.StartupPersistenceviaUnusualProcess",
+   "_note": "Startup Persistence via Unusual Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 95d13ce1-ffb2-4be8-a56e-cc9a891e81e2",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\**\\desktop.ini"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousBrowserPreferencesFileModification",
+   "_note": "Suspicious Browser Preferences File Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5d51b060-3285-4e2f-9197-74f980a6cdb0",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Preferences",
+    "?:\\Users\\*\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Secure Preferences",
+    "?:\\users\\*\\appdata\\local\\microsoft\\edge\\user data\\default\\Preferences",
+    "?:\\users\\*\\appdata\\local\\microsoft\\edge\\user data\\default\\Secure Preferences"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousShortcutModification",
+   "_note": "Suspicious Shortcut Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8bfc0b79-b3f1-4869-98b9-745b0bf1cb6e",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\Desktop\\*.lnk",
+    "?:\\Users\\*\\Microsoft\\Internet Explorer\\Quick Launch\\*.lnk",
+    "?:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\*.lnk",
+    "?:\\Users\\*\\Start Menu\\Programs\\Startup\\*.lnk",
+    "?:\\Users\\*\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\*.lnk",
+    "?:\\**\\Google Chrome.lnk",
+    "?:\\**\\Outlook.lnk",
+    "?:\\**\\Microsoft Outlook.lnk",
+    "?:\\**\\Microsoft Edge.lnk"
+   ]
+  },
+  {
+   "id": "Elastic.UnusualFileWrittenorModifiedinStartupFolder",
+   "_note": "Unusual File Written or Modified in Startup Folder",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 30a90136-7831-41c3-a2aa-1a303c1186ac",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\**\\*Microsoft*",
+    "?:\\**\\*fuck*"
+   ]
+  },
+  {
+   "id": "Elastic.BLFFileCreationbyanUnusualProcess",
+   "_note": "BLF File Creation by an Unusual Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 734e9e5c-865e-46e0-a4c1-c8fc56910bf2",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "C:\\*.blf",
+    "C:\\Windows\\System32\\*.blf",
+    "C:\\Windows\\SysWOW64\\*.blf",
+    "C:\\Windows\\appcompat\\*.blf",
+    "C:\\Windows\\ServiceProfiles\\*.blf",
+    "C:\\Users\\*\\AppData\\Local\\Temp\\*\\UsrClass.dat*.blf"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialprivilegeescalationviaCVE202238028",
+   "_note": "Potential privilege escalation via CVE-2022-38028",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7a14f660-f85f-44fa-90a7-a31ae0ed5782",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "C:\\*\\Windows\\system32\\DriVerStoRe\\FiLeRePoSiToRy\\*\\MPDW-constraints.js",
+    "C:\\$WINDOWS.~BT\\NewOS\\Windows\\System32\\DriverStore\\FileRepository\\prnms*\\MPDW-constraints.js"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialPrivilegeEscalationviaElevatedIFileOperation",
+   "_note": "Potential Privilege Escalation via Elevated IFileOperation",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8b4791a8-2355-4f43-8b60-d367b5c2aa51",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Program Files\\Windows *",
+    "?:\\Program Files (x86)\\Windows *"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialPrivilegeEscalationviaFileRedirection",
+   "_note": "Potential Privilege Escalation via File Redirection",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 3de7dc4a-9c3d-459d-b760-670ec240078e",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Windows\\SysWOW64\\wpcap.dll"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialPrivilegeEscalationviaLocalPotatoExploit",
+   "_note": "Potential Privilege Escalation via LocalPotato Exploit",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 27a3e57c-d5ae-42bd-99de-052f29dbfb13",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Program Files*"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialPrivilegeEscalationviaRoguePlanetWindowsDefenderE",
+   "_note": "Potential Privilege Escalation via RoguePlanet Windows Defender Exploit",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 15a93e0a-92f8-4c79-9e51-b55ce5e7aede",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*.exe",
+    "?:\\Windows\\Temp\\*.exe",
+    "?:\\**\\wermgr.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousSystemPathFileOverwrite",
+   "_note": "Suspicious System Path File Overwrite",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c4e8f2a6-9d1b-4c7e-a3f0-8b2e6d1c5a9f",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "C:\\Program Files\\Windows*",
+    "C:\\Program Files (x86)\\Windows*"
+   ]
+  },
+  {
+   "id": "Elastic.UACBypassAttemptviaCDSSyncScheduledTaskHijack",
+   "_note": "UAC Bypass Attempt via CDSSync Scheduled Task Hijack",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d8b7a157-c98f-42bd-8aac-7d1e4fcd53f4",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\*\\system32\\npmproxy.dll",
+    "?:\\Windows\\System32\\npmproxy.dll",
+    "?:\\Windows\\SysWOW64\\npmproxy.dll"
+   ]
+  },
+  {
+   "id": "Elastic.UACBypassAttemptviaConsentDLLSearchOrderHijacking",
+   "_note": "UAC Bypass Attempt via Consent DLL Search Order Hijacking",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 39827014-4836-498e-8b16-bf62f7aae4bf",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\*\\consent.exe.*\\*.dll"
+   ]
+  },
+  {
+   "id": "Elastic.UACBypassAttemptviaDCCWDLLSearchOrderHijacking",
+   "_note": "UAC Bypass Attempt via DCCW DLL Search Order Hijacking",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 093bd845-b59f-4868-a7dd-62d48b737bf6",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\*\\dccw.exe.*\\*.dll"
+   ]
+  },
+  {
+   "id": "Elastic.UACBypassAttemptviaDismCoreDLLSideLoading",
+   "_note": "UAC Bypass Attempt via DismCore DLL Side-Loading",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 38210b91-f593-4c1c-a582-e5309c5b5168",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Windows\\SoftwareDistribution\\*.dll",
+    "?:\\Windows\\WinSxS\\*.dll",
+    "?:\\**\\DismCore.dll"
+   ]
+  },
+  {
+   "id": "Elastic.UACBypassAttemptviaDLLSideLoadingfromWindowsMediaPlayerFol",
+   "_note": "UAC Bypass Attempt via DLL Side-Loading from Windows Media Player Folder",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2aac12a2-23e7-4557-950e-a7b9ab96a26d",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Program Files\\Windows Media Player\\*.dll",
+    "?:\\Program Files (x86)\\Windows Media Player\\*.dll"
+   ]
+  },
+  {
+   "id": "Elastic.UACBypassviaUnsafeDeserializationinEventViewer",
+   "_note": "UAC Bypass via Unsafe Deserialization in Event Viewer",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections df7e55c9-cd36-4e33-9e82-3a54b9c84495",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Users\\*\\AppData\\*\\Microsoft\\Event Viewer\\RecentViews"
+   ]
+  },
+  {
+   "id": "Elastic.UACBypassviaWindowsFirewallSnapInHijack",
+   "_note": "UAC Bypass via Windows Firewall Snap-In Hijack",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 65f52068-4d08-41af-9fd7-0c1a4f732494",
+   "kinds": [
+    "filecreate",
+    "filewrite",
+    "filemodify",
+    "filedrop"
+   ],
+   "glob": [
+    "?:\\Windows\\assembly\\*\\Accessibility.ni.dll"
+   ]
+  }
+ ]
+}

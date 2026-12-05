@@ -1,0 +1,151 @@
+{
+ "version": "1.0",
+ "_doc": "Elastic protections-artifacts behavior rules (Elastic License v2) migrated to SevenEndPoint telemetry schema 2026-11-26. action=log observe only; category=Network; source=behavior/rules/windows; cmdline-covered rules are in SevenAgent/agent_rules.json.",
+ "rules": [
+  {
+   "id": "Elastic.ConnectiontoDynamicDNSProviderbyanUnsignedBinary",
+   "_note": "Connection to Dynamic DNS Provider by an Unsigned Binary",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 75b80e66-90d0-4ab6-9e6b-976f7d690906",
+   "kinds": [
+    "dnsquery"
+   ],
+   "contains": [
+    ".no-ip.com",
+    ".no-ip.org",
+    ".no-ip.biz",
+    ".no-ip.info",
+    ".noip.com",
+    ".afraid.org"
+   ]
+  },
+  {
+   "id": "Elastic.ConnectiontoWebServicebyanUnsignedBinary",
+   "_note": "Connection to WebService by an Unsigned Binary",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2c3efa34-fecd-4b3b-bdb6-30d547f2a1a4",
+   "kinds": [
+    "dnsquery"
+   ],
+   "contains": [
+    "pastebin.",
+    "paste.ee",
+    "ghostbin.com",
+    "drive.google.com",
+    "d.docs.live.net",
+    "api.dropboxapi."
+   ]
+  },
+  {
+   "id": "Elastic.DNSOverHTTPSbyanUnusualProcess",
+   "_note": "DNS Over HTTPS by an Unusual Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9371a660-2ee8-4840-820d-8a9754308d53",
+   "kinds": [
+    "dnsquery"
+   ],
+   "contains": [
+    "cloudflare-dns.com",
+    "mozilla.cloudflare-dns.com",
+    "dns.google",
+    "dns.quad9.net",
+    "doh.opendns.com",
+    "ordns.he.net"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousDNSLookupbyRemoteUtilitiesRMM",
+   "_note": "Suspicious DNS Lookup by Remote Utilities RMM",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ff6e6c37-8048-4b94-8c83-bb9919081caf",
+   "kinds": [
+    "dnsquery"
+   ],
+   "contains": [
+    "t?.symcb.com",
+    "t?.symcd.com",
+    "ctldl.windowsupdate.com",
+    "remoteutilities.com"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousDNSQueryfromMountedVirtualDisk",
+   "_note": "Suspicious DNS Query from Mounted Virtual Disk",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 3bc98de7-3349-43ac-869c-58357ae2aac0",
+   "kinds": [
+    "dnsquery"
+   ],
+   "contains": [
+    ".no-ip.com",
+    ".no-ip.org",
+    ".no-ip.biz",
+    ".no-ip.info",
+    ".noip.com",
+    ".afraid.org"
+   ]
+  },
+  {
+   "id": "Elastic.UnusualKerberosClientProcess",
+   "_note": "Unusual Kerberos Client Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b5c91c3e-9d2d-4df6-afb7-c9d236b5ebe2",
+   "kinds": [
+    "dnsquery"
+   ],
+   "contains": [
+    "_ldap._tcp."
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionfromSuspiciousDirectory",
+   "_note": "Execution from Suspicious Directory",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9ba39516-651e-489f-8b6a-f5501e0c492d",
+   "kinds": [
+    "dnsquery"
+   ],
+   "contains": [
+    ".in-addr.arpa.",
+    "www.google-analytics.com",
+    "fonts.googleapis.com",
+    "update.googleapis.com",
+    "www.google.com",
+    "ocsp.*.com"
+   ]
+  },
+  {
+   "id": "Elastic.ExternalIPAddressDiscoveryviaUntrustedProgram",
+   "_note": "External IP Address Discovery via Untrusted Program",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections dfe28e03-9b0b-47f5-9753-65ed2666663f",
+   "kinds": [
+    "dnsquery"
+   ],
+   "contains": [
+    "ip-api.com",
+    "checkip.dyndns.org",
+    "api.ipify.org",
+    "whatismyip.akamai.com",
+    "bot.whatismyipaddress.com",
+    "ifcfg.me"
+   ]
+  }
+ ]
+}

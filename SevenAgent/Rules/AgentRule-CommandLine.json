@@ -1,0 +1,520 @@
+{
+  "version": 1,
+  "_doc": "SevenAgent concrete command-line behavior rules. match and context are ANDed; exclude negates a match. Existing coverage and context-free broad indicators are omitted. weak signals feed combination scoring only.",
+  "rules": [
+    {
+      "id": "Agent.Command.DefenseTamper.Malicious",
+      "kind": "ProcessCmdline",
+      "level": "malicious",
+      "score": 100,
+      "family": "SevenBehavior",
+      "behavior": "ProcessCmdline.DefenseTamper.Malicious",
+      "patterns": [
+        {
+          "match": "SC DELETE MSSECSVC",
+          "type": "AntiAV",
+          "mitre": "T1562.001",
+          "note": "Delete Defender Security Center service"
+        },
+        {
+          "match": "FLTMC DETACH",
+          "type": "AntiAV",
+          "mitre": "T1562.001",
+          "note": "Detach file-system filter driver"
+        },
+        {
+          "match": "TASKKILL",
+          "type": "AntiAV",
+          "mitre": "T1562.001",
+          "note": "Kill Defender Security Center",
+          "context": "/IM MSSECSVC",
+          "exclude": "/PID"
+        },
+        {
+          "match": "TASKKILL",
+          "type": "AntiAV",
+          "mitre": "T1562.001",
+          "note": "Kill Defender network inspection",
+          "context": "/IM NISSERV",
+          "exclude": "/PID"
+        },
+        {
+          "match": "TASKKILL",
+          "type": "AntiAV",
+          "mitre": "T1562.001",
+          "note": "Kill Defender health service",
+          "context": "/IM SECURITYHEALTH",
+          "exclude": "/PID"
+        },
+        {
+          "match": "TASKKILL",
+          "type": "AntiAV",
+          "mitre": "T1562.001",
+          "note": "Kill Huorong diagnostic driver host",
+          "context": "/IM USYSDIAG",
+          "exclude": "/PID"
+        },
+        {
+          "match": "TASKKILL",
+          "type": "AntiAV",
+          "mitre": "T1562.001",
+          "note": "Kill Kingsoft antivirus",
+          "context": "/IM KAVSTART",
+          "exclude": "/PID"
+        },
+        {
+          "match": "TASKKILL",
+          "type": "AntiAV",
+          "mitre": "T1562.001",
+          "note": "Kill ESET GUI",
+          "context": "/IM EGUI",
+          "exclude": "/PID"
+        },
+        {
+          "match": "TASKKILL",
+          "type": "AntiAV",
+          "mitre": "T1562.001",
+          "note": "Kill McAfee console",
+          "context": "/IM MCCONSOL",
+          "exclude": "/PID"
+        },
+        {
+          "match": "TASKKILL",
+          "type": "AntiAV",
+          "mitre": "T1562.001",
+          "note": "Kill AVG service",
+          "context": "/IM AVGSVC",
+          "exclude": "/PID"
+        }
+      ]
+    },
+    {
+      "id": "Agent.Command.RecoveryDamage.Suspect",
+      "kind": "ProcessCmdline",
+      "level": "suspect",
+      "score": 30,
+      "family": "SevenBehavior",
+      "behavior": "ProcessCmdline.RecoveryDamage.Suspect",
+      "patterns": [
+        {
+          "match": "GET-WMIOBJECT",
+          "type": "ShadowKill",
+          "mitre": "T1490",
+          "note": "Enumerate shadow copies via WMI",
+          "context": "WIN32_SHADOWCOPY"
+        },
+        {
+          "match": "GET-CIMINSTANCE",
+          "type": "ShadowKill",
+          "mitre": "T1490",
+          "note": "Enumerate shadow copies via CIM",
+          "context": "WIN32_SHADOWCOPY"
+        }
+      ]
+    },
+    {
+      "id": "Agent.Command.RecoveryDamage.Malicious",
+      "kind": "ProcessCmdline",
+      "level": "malicious",
+      "score": 100,
+      "family": "SevenBehavior",
+      "behavior": "ProcessCmdline.RecoveryDamage.Malicious",
+      "patterns": [
+        {
+          "match": "REAGENTC",
+          "type": "ShadowKill",
+          "mitre": "T1490",
+          "note": "Tamper recovery image",
+          "context": "/SETOSIMAGE"
+        },
+        {
+          "match": "MANAGE-BDE",
+          "type": "ShadowKill",
+          "mitre": "T1490",
+          "note": "Decrypt BitLocker volume",
+          "context": "-OFF"
+        },
+        {
+          "match": "MANAGE-BDE",
+          "type": "ShadowKill",
+          "mitre": "T1490",
+          "note": "Force BitLocker recovery key dump",
+          "context": "-FORCEEXTERNALKEY"
+        }
+      ]
+    },
+    {
+      "id": "Agent.Command.EventLogClear.Malicious",
+      "kind": "ProcessCmdline",
+      "level": "malicious",
+      "score": 100,
+      "family": "SevenBehavior",
+      "behavior": "ProcessCmdline.EventLogClear.Malicious",
+      "patterns": [
+        {
+          "match": "CLEAR-EVENTLOG",
+          "type": "AntiForensic",
+          "mitre": "T1070.001",
+          "note": "Clear event log via PowerShell"
+        }
+      ]
+    },
+    {
+      "id": "Agent.Command.CredentialAccess.Malicious",
+      "kind": "ProcessCmdline",
+      "level": "malicious",
+      "score": 100,
+      "family": "SevenBehavior",
+      "behavior": "ProcessCmdline.CredentialAccess.Malicious",
+      "patterns": [
+        {
+          "match": "NTDSUTIL",
+          "type": "CredentialAccess",
+          "mitre": "T1003",
+          "note": "Snapshot Active Directory database",
+          "context": "SNAPSHOT"
+        },
+        {
+          "match": "KERBEROAST",
+          "type": "CredentialAccess",
+          "mitre": "T1003",
+          "note": "Kerberoasting attack"
+        },
+        {
+          "match": "ASREPROAST",
+          "type": "CredentialAccess",
+          "mitre": "T1003",
+          "note": "AS-REP roasting attack"
+        },
+        {
+          "match": "DCSYNC",
+          "type": "CredentialAccess",
+          "mitre": "T1003",
+          "note": "DCSync attack"
+        },
+        {
+          "match": "NTDS.DIT",
+          "type": "CredentialAccess",
+          "mitre": "T1003",
+          "note": "Access Active Directory database"
+        },
+        {
+          "match": "VAULTCMD",
+          "type": "CredentialAccess",
+          "mitre": "T1003",
+          "note": "Enumerate stored credentials",
+          "context": "/LISTCREDS"
+        }
+      ]
+    },
+    {
+      "id": "Agent.Command.CredentialAccess.Suspect",
+      "kind": "ProcessCmdline",
+      "level": "suspect",
+      "score": 30,
+      "family": "SevenBehavior",
+      "behavior": "ProcessCmdline.CredentialAccess.Suspect",
+      "patterns": [
+        {
+          "match": "CMDKEY",
+          "type": "CredentialAccess",
+          "mitre": "T1003",
+          "note": "List stored credentials",
+          "context": "/LIST"
+        },
+        {
+          "match": "CMDKEY",
+          "type": "CredentialAccess",
+          "mitre": "T1003",
+          "note": "Add or modify a stored generic credential",
+          "context": "/GENERIC"
+        },
+        {
+          "match": "WMIC",
+          "type": "CredentialAccess",
+          "mitre": "T1003",
+          "note": "Enumerate domain accounts",
+          "context": "NTDOMAIN"
+        },
+        {
+          "match": "NET USER",
+          "type": "CredentialAccess",
+          "mitre": "T1003",
+          "note": "Enumerate domain users",
+          "context": "/DOMAIN"
+        },
+        {
+          "match": "NET GROUP",
+          "type": "CredentialAccess",
+          "mitre": "T1003",
+          "note": "Enumerate domain groups",
+          "context": "/DOMAIN"
+        }
+      ]
+    },
+    {
+      "id": "Agent.Command.LateralMovement.Suspect",
+      "kind": "ProcessCmdline",
+      "level": "suspect",
+      "score": 30,
+      "family": "SevenBehavior",
+      "behavior": "ProcessCmdline.LateralMovement.Suspect",
+      "patterns": [
+        {
+          "match": "SC CREATE",
+          "type": "LateralMovement",
+          "mitre": "T1021",
+          "note": "Remote service creation",
+          "context": "\\"
+        },
+        {
+          "match": "NET USE",
+          "type": "LateralMovement",
+          "mitre": "T1021",
+          "note": "Admin share access",
+          "context": "C$"
+        }
+      ]
+    },
+    {
+      "id": "Agent.Command.SecurityPolicy.Malicious",
+      "kind": "ProcessCmdline",
+      "level": "malicious",
+      "score": 100,
+      "family": "SevenBehavior",
+      "behavior": "ProcessCmdline.SecurityPolicy.Malicious",
+      "patterns": [
+        {
+          "match": "NETSH FIREWALL",
+          "type": "SecSetting",
+          "mitre": "T1562",
+          "note": "Disable firewall",
+          "context": "DISABLE"
+        },
+        {
+          "match": "REG ADD",
+          "type": "SecSetting",
+          "mitre": "T1562",
+          "note": "Modify HVCI registry state",
+          "context": "HYPERVISORENFORCEDCODEINTEGRITY",
+          "exclude": "/D 1"
+        }
+      ]
+    },
+    {
+      "id": "Agent.Command.SecurityPolicy.Suspect",
+      "kind": "ProcessCmdline",
+      "level": "suspect",
+      "score": 30,
+      "family": "SevenBehavior",
+      "behavior": "ProcessCmdline.SecurityPolicy.Suspect",
+      "patterns": [
+        {
+          "match": "HVCI",
+          "type": "SecSetting",
+          "mitre": "T1562",
+          "note": "Disable Hypervisor Enforced Code Integrity",
+          "context": "DISABLE"
+        }
+      ]
+    },
+    {
+      "id": "Agent.Command.SignedProxy.Suspect",
+      "kind": "ProcessCmdline",
+      "level": "suspect",
+      "score": 30,
+      "family": "SevenBehavior",
+      "behavior": "ProcessCmdline.SignedProxy.Suspect",
+      "patterns": [
+        {
+          "match": "PRINTBRM",
+          "type": "CmdExec",
+          "mitre": "T1218",
+          "note": "PrintBrm DLL side-load",
+          "context": "DLL"
+        },
+        {
+          "match": "SYNCHOST",
+          "type": "CmdExec",
+          "mitre": "T1218",
+          "note": "SyncHost DLL side-load",
+          "context": "DLL"
+        },
+        {
+          "match": "COLORUI",
+          "type": "CmdExec",
+          "mitre": "T1218",
+          "note": "ColorUI DLL side-load",
+          "context": "DLL"
+        },
+        {
+          "match": "REGSVR32",
+          "type": "CmdExec",
+          "mitre": "T1218",
+          "note": "Regsvr32 from Temp",
+          "context": "\\TEMP\\"
+        }
+      ]
+    },
+    {
+      "id": "Agent.Command.ScriptExecution.Suspect",
+      "kind": "ProcessCmdline",
+      "level": "suspect",
+      "score": 30,
+      "family": "SevenBehavior",
+      "behavior": "ProcessCmdline.ScriptExecution.Suspect",
+      "patterns": [
+        {
+          "match": "-EXECUTIONPOLICY",
+          "type": "CmdExec",
+          "mitre": "T1059",
+          "note": "PowerShell execution policy bypass",
+          "context": "BYPASS"
+        },
+        {
+          "match": "-NOPROFILE",
+          "type": "CmdExec",
+          "mitre": "T1059",
+          "note": "PowerShell noprofile bypass",
+          "context": "BYPASS"
+        },
+        {
+          "match": "IEX(",
+          "type": "CmdExec",
+          "mitre": "T1059",
+          "note": "PowerShell inline expression"
+        },
+        {
+          "match": "INVOKE-WEBREQUEST",
+          "type": "CmdExec",
+          "mitre": "T1059",
+          "note": "PowerShell web request",
+          "context": "-URI"
+        },
+        {
+          "match": "NEW-OBJECT",
+          "type": "CmdExec",
+          "mitre": "T1059",
+          "note": "PowerShell web client",
+          "context": "NET.WEBCLIENT"
+        },
+        {
+          "match": "SET-MPPREFERENCE",
+          "type": "CmdExec",
+          "mitre": "T1059",
+          "note": "PowerShell Defender preference change"
+        },
+        {
+          "match": "WSCRIPT.SHELL",
+          "type": "CmdExec",
+          "mitre": "T1059",
+          "note": "WScript.Shell COM object"
+        }
+      ]
+    },
+    {
+      "id": "Agent.Command.PersistenceCommand.Suspect",
+      "kind": "ProcessCmdline",
+      "level": "suspect",
+      "score": 30,
+      "family": "SevenBehavior",
+      "behavior": "ProcessCmdline.PersistenceCommand.Suspect",
+      "patterns": [
+        {
+          "match": "REG ADD",
+          "type": "RegWrite",
+          "mitre": "T1543",
+          "note": "Add autorun registry entry",
+          "context": "CURRENTVERSION\\RUN"
+        },
+        {
+          "match": "REG ADD",
+          "type": "RegWrite",
+          "mitre": "T1543",
+          "note": "Set AppInit_DLLs injection",
+          "context": "APPINIT_DLLS"
+        },
+        {
+          "match": "REG ADD",
+          "type": "RegWrite",
+          "mitre": "T1543",
+          "note": "Set service ImagePath",
+          "context": "CURRENTVERSION\\SERVICES"
+        },
+        {
+          "match": "SC CREATE",
+          "type": "RegWrite",
+          "mitre": "T1543",
+          "note": "Create Windows service"
+        },
+        {
+          "match": "NEW-SERVICE",
+          "type": "RegWrite",
+          "mitre": "T1543",
+          "note": "Create service via PowerShell"
+        },
+        {
+          "match": "REG ADD",
+          "type": "RegWrite",
+          "mitre": "T1543",
+          "note": "Hijack file association",
+          "context": "FILEEXTS"
+        },
+        {
+          "match": "ASSOC",
+          "type": "RegWrite",
+          "mitre": "T1543",
+          "note": "Modify file association",
+          "context": "="
+        },
+        {
+          "match": "FTYPE",
+          "type": "RegWrite",
+          "mitre": "T1543",
+          "note": "Modify file type association",
+          "context": "="
+        }
+      ]
+    },
+    {
+      "id": "Agent.Command.LateralMovement.Weak",
+      "kind": "ProcessCmdline",
+      "level": "weak",
+      "score": 10,
+      "family": "SevenBehavior",
+      "behavior": "ProcessCmdline.LateralMovement.Weak",
+      "patterns": [
+        {
+          "match": "TCP 139",
+          "type": "LateralMovement",
+          "mitre": "T1021",
+          "note": "Probe NetBIOS port"
+        },
+        {
+          "match": "TCP 445",
+          "type": "LateralMovement",
+          "mitre": "T1021",
+          "note": "Probe SMB port"
+        },
+        {
+          "match": "TCP 3389",
+          "type": "LateralMovement",
+          "mitre": "T1021",
+          "note": "Probe RDP port"
+        },
+        {
+          "match": "ADMIN$",
+          "type": "LateralMovement",
+          "mitre": "T1021",
+          "note": "Access admin share"
+        },
+        {
+          "match": "IPC$",
+          "type": "LateralMovement",
+          "mitre": "T1021",
+          "note": "Access IPC share"
+        }
+      ]
+    }
+  ]
+}

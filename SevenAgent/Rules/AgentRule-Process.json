@@ -1,0 +1,5230 @@
+{
+ "version": "1.0",
+ "_doc": "Elastic protections-artifacts behavior rules (Elastic License v2) migrated to SevenEndPoint telemetry schema 2026-11-26. action=log observe only; category=Process; source=behavior/rules/windows; cmdline-covered rules are in SevenAgent/agent_rules.json.",
+ "rules": [
+  {
+   "id": "Elastic.GetAsyncKeyStateAPICallfromSuspiciousProcess",
+   "_note": "GetAsyncKeyState API Call from Suspicious Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ef0a2322-641b-4127-8b48-2def55fe1f1f",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\python*.exe",
+    "?:\\**\\AutoIt*.exe"
+   ]
+  },
+  {
+   "id": "Elastic.KeystrokeInputCaptureviaDirectInput",
+   "_note": "Keystroke Input Capture via DirectInput",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 102b5c1a-7f2a-4254-8b26-6b299705fce7",
+   "kinds": [
+    "processcreate"
+   ],
+   "contains": [
+    "?:\\\\windows\\\\system32\\\\rundll32.exe ?:\\\\windows\\\\system32\\\\inetcpl.cpl,clearmytracksbyprocess"
+   ]
+  },
+  {
+   "id": "Elastic.KeystrokesInputCaptureviaPowerShell",
+   "_note": "Keystrokes Input Capture via PowerShell",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections a8311681-6a92-4daa-973a-58f509156907",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\pwsh.exe",
+    "?:\\**\\Sqlps.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PowerShellScriptwithScreenCaptureCapability",
+   "_note": "PowerShell Script with Screen Capture Capability",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b3f91726-0afa-43e5-a07b-da1c7fa35243",
+   "kinds": [
+    "processcreate"
+   ],
+   "contains": [
+    "d:\\\\teamboard_backup\\\\teamboard_"
+   ]
+  },
+  {
+   "id": "Elastic.ConnectiontoaSuspiciousURL",
+   "_note": "Connection to a Suspicious URL",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections a6befb1f-b1d8-4e64-80fb-fca43cdcee98",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ConnectiontoDynamicDNSProviderbyaSignedBinaryProxy",
+   "_note": "Connection to Dynamic DNS Provider by a Signed Binary Proxy",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections fb6939a2-1b54-428c-92a2-3a831585af2a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ConnectiontoWebServicebyaSignedBinaryProxy",
+   "_note": "Connection to WebService by a Signed Binary Proxy",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c567240c-445b-4000-9612-b5531e21e050",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.DNSQuerytoSuspiciousTopLevelDomain",
+   "_note": "DNS Query to Suspicious Top Level Domain",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d37ffe39-8e58-460f-938d-3bafbae60711",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\msiexec.exe"
+   ]
+  },
+  {
+   "id": "Elastic.DownloadActivityviaaHeadlessBrowser",
+   "_note": "Download Activity via a Headless Browser",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections e35465eb-2a6b-4b6a-abbf-0bc3d9a068d0",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\chrome.exe",
+    "?:\\**\\msedge.exe",
+    "?:\\**\\brave.exe",
+    "?:\\**\\browser.exe",
+    "?:\\**\\dragon.exe"
+   ]
+  },
+  {
+   "id": "Elastic.HTTPDownloadviaUtilitySpawnedbyScreenConnect",
+   "_note": "HTTP Download via Utility Spawned by ScreenConnect",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 82735b58-456f-4509-ae7a-fd995ca6856f",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\pwsh.exe",
+    "?:\\**\\curl.exe",
+    "?:\\**\\msiexec.exe"
+   ]
+  },
+  {
+   "id": "Elastic.IngressToolTransferviaCURL",
+   "_note": "Ingress Tool Transfer via CURL",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 336ada1c-69f8-46e8-bdd2-790c85429696",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\winword.exe",
+    "?:\\**\\excel.exe",
+    "?:\\**\\powerpnt.exe",
+    "?:\\**\\wscript.exe"
+   ]
+  },
+  {
+   "id": "Elastic.IngressToolTransferviaINETCache",
+   "_note": "Ingress Tool Transfer via INET Cache",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections bd4d88c1-466e-4591-9c81-f2d257dbc9db",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.IngressToolTransferviaPowerShell",
+   "_note": "Ingress Tool Transfer via PowerShell",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5abd98fb-ffbe-4cd6-9592-3cda7b155ff5",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.IngressTransferviaWindowsUtility",
+   "_note": "Ingress Transfer via Windows Utility",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 4e3a6c40-37b7-466f-8ed4-8e40b2cf3c5b",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\CertUtil.exe",
+    "?:\\**\\CertReq.exe"
+   ]
+  },
+  {
+   "id": "Elastic.LibraryLoadofaFileWrittenbyaSignedBinaryProxy",
+   "_note": "Library Load of a File Written by a Signed Binary Proxy",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7b5a1c52-12ff-4c1b-b1f1-2226ceb11c9a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\MSHTA.EXE",
+    "?:\\**\\CertUtil.exe",
+    "?:\\**\\CertReq.exe",
+    "?:\\**\\tar.exe",
+    "?:\\**\\curl.exe"
+   ]
+  },
+  {
+   "id": "Elastic.NetSupportExecutionformunusualPath",
+   "_note": "NetSupport Execution form unusual Path",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f36c407e-27c1-4682-a322-73dd0cddf29d",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\client??.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialExecutionviaSliverFramework",
+   "_note": "Potential Execution via Sliver Framework",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 14626cac-eb09-4e52-81f1-f87975e8f5ae",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialProtocolTunnelingviaLegitUtilities",
+   "_note": "Potential Protocol Tunneling via Legit Utilities",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 87aa3f52-3f7b-4d6e-aecc-101bb1275020",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\curl.exe",
+    "?:\\**\\ssh.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialRemoteDesktopProtocolTunneling",
+   "_note": "Potential Remote Desktop Protocol Tunneling",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2ad77d41-b36a-49b2-a54b-7be157e7a8c3",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialTrafficTunnelingwithQEMU",
+   "_note": "Potential Traffic Tunneling with QEMU",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections fdb6abec-804c-4611-b330-f7b1aff7c60f",
+   "kinds": [
+    "processcreate"
+   ],
+   "contains": [
+    "connect=",
+    "restrict=off"
+   ]
+  },
+  {
+   "id": "Elastic.RemoteManagementAccessLaunchAfterMSIInstall",
+   "_note": "Remote Management Access Launch After MSI Install",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 1b5e9d4a-7c2f-4e8b-a3d6-0f9c8e2b1a4d",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\msiexec.exe",
+    "?:\\**\\ScreenConnect.ClientService.exe",
+    "?:\\**\\Syncro.Installer.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ScreenConnectClientInstalledfromanExistingScreenConnectSes",
+   "_note": "ScreenConnect Client Installed from an Existing ScreenConnect Session",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b887d476-3373-4eed-ac03-23ca994805b6",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\ScreenConnect.WindowsClient.exe",
+    "?:\\**\\msiexec.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ScreenConnectInstallerDownloadviaLivingofftheLandUtility",
+   "_note": "ScreenConnect Installer Download via Living-off-the-Land Utility",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d6293bab-3ef5-46a6-8f06-f76fb9c6d3d9",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\pwsh.exe",
+    "?:\\**\\curl.exe",
+    "?:\\**\\msiexec.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ScriptingorUnsignedBinaryPerformingDNSLookupstoEthereumRPC",
+   "_note": "Scripting or Unsigned Binary Performing DNS Lookups to Ethereum RPC Providers",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections a3c8e0f7-5b9d-1e4a-c2f6-8e7b5a4d3c1f",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\node.exe",
+    "?:\\**\\javaw.exe",
+    "?:\\**\\python*.exe",
+    "?:\\**\\deno.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ServiceCommunicationviaMailProtocol",
+   "_note": "Service Communication via Mail Protocol",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7f1872c5-0231-4fa7-a1e7-6400964d7cf3",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\svchost.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousCommandandControlviaInternetExplorer",
+   "_note": "Suspicious Command and Control via Internet Explorer",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5e9fdd8b-5412-483c-a2e6-58de59990ae6",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousCommunicationviaMailProtocol",
+   "_note": "Suspicious Communication via Mail Protocol",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 0898f7c9-f667-4db1-a1ce-ddbf61a32361",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\AutoIt*.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousDNSQuerybyMSIEXEC",
+   "_note": "Suspicious DNS Query by MSIEXEC",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8212cb3a-52a3-4bd9-9074-d0c3488cab6b",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\msiexec.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutableFileCreation",
+   "_note": "Suspicious Executable File Creation",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 37c54ca7-e96d-4fd5-92d3-08cab38516b7",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\CertUtil.exe",
+    "?:\\**\\CertReq.exe",
+    "?:\\**\\winword.exe",
+    "?:\\**\\excel.exe",
+    "?:\\**\\powerpnt.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousNetSupportExecution",
+   "_note": "Suspicious NetSupport Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ad53a366-161a-4fa7-a75a-cc00658a767f",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\client32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.AccesstoWindowsPasswordsVaultbyUnusualProcess",
+   "_note": "Access to Windows Passwords Vault by Unusual Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7ca8574b-b4f3-42c4-9314-521df1b4c942",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.AccesstoWindowsPasswordsVaultviaPowershell",
+   "_note": "Access to Windows Passwords Vault via Powershell",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7a4d1be2-db47-4545-a08c-9d4b20bad0d0",
+   "kinds": [
+    "processcreate"
+   ],
+   "contains": [
+    "credentials.passwordvault",
+    "retrievepassword"
+   ]
+  },
+  {
+   "id": "Elastic.BrowserDebuggingfromUnusualParent",
+   "_note": "Browser Debugging from Unusual Parent",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 09931e34-fe6b-4155-91ec-490d64fb72a2",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\chrome.exe",
+    "?:\\**\\msedge.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ChromeBrowserSpawnedfromanUnusualParent",
+   "_note": "Chrome Browser Spawned from an Unusual Parent",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections fcbeaab7-017f-4bba-8b27-ffe68d64a28c",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\chrome.exe"
+   ]
+  },
+  {
+   "id": "Elastic.CredentialAccessviaKnownUtilities",
+   "_note": "Credential Access via Known Utilities",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 3c44fc50-2672-48b3-af77-ff43b895ac70",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\ProcessDump.exe",
+    "?:\\**\\wbadmin.exe",
+    "?:\\**\\createdump.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\diskshadow.exe"
+   ]
+  },
+  {
+   "id": "Elastic.LSASSAccessAttemptfromUnbackedMemory",
+   "_note": "LSASS Access Attempt from Unbacked Memory",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 03efdaab-72af-4714-83ce-3abc10cab8d5",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\lsass.exe"
+   ]
+  },
+  {
+   "id": "Elastic.LSASSMemorydumpviaMiniDumpWriteDump",
+   "_note": "LSASS Memory dump via MiniDumpWriteDump",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections bdf280ea-d4d7-4f8f-90fc-0f44edad6b87",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\lsass.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialCredentialAccessviaRubeus",
+   "_note": "Potential Credential Access via Rubeus",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 0783f666-75ad-4015-9dd5-d39baec8f6b0",
+   "kinds": [
+    "processcreate"
+   ],
+   "contains": [
+    "asreproast",
+    "dump /service:krbtgt",
+    "dump /luid:",
+    "kerberoast",
+    "createnetonly /program:",
+    "ptt /ticket:"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialEntraIDPRTExtractionviaBrowserCore",
+   "_note": "Potential Entra ID PRT Extraction via BrowserCore",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 970e26d3-9a1d-474e-b2bf-facc5e1666f9",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\BrowserCore.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialGoogleCredentialsPhishing",
+   "_note": "Potential Google Credentials Phishing",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ff2c7c15-92ee-4cb5-83be-6c1b0f7dc28f",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\chrome.exe",
+    "?:\\**\\msedge.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialNetNTLMCoercionviaSnippingToolmsscreensketchURICV",
+   "_note": "Potential Net-NTLM Coercion via Snipping Tool ms-screensketch URI (CVE-2026-33829)",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b2c4d6e8-0a1f-4b3c-8d9e-1f2a3b4c5d6e",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\SnippingTool.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PowerShellScriptwithPasswordsVaultAccessCapability",
+   "_note": "PowerShell Script with Passwords Vault Access Capability",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 57bc4c03-7ed9-409e-971a-a0a03ea99ea0",
+   "kinds": [
+    "processcreate"
+   ],
+   "contains": [
+    "c:\\\\windows\\\\system32\\\\windowspowershell\\\\v1.0\\\\powershell.exe \\"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousCredentialFilesCreationviaKerberos",
+   "_note": "Suspicious Credential Files Creation via Kerberos",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ced93ac0-f153-402f-9239-17ae32f304e2",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousVaultClientImageLoad",
+   "_note": "Suspicious Vault Client Image Load",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 048737fe-80d6-4462-aa80-ffeed853103e",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\mshta.exe",
+    "?:\\**\\notepad.exe",
+    "?:\\**\\msbuild.exe",
+    "?:\\**\\regasm.exe",
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.UnusualLDAPClientProcess",
+   "_note": "Unusual LDAP Client Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 968e989d-de58-48db-9a06-38a170090def",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\powershell_ise.exe",
+    "?:\\**\\pwsh.exe",
+    "?:\\**\\dllhost.exe",
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.AttempttoDisableWindowsDefenderServices",
+   "_note": "Attempt to Disable Windows Defender Services",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 32ab2977-2932-4172-9117-36e382591818",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\net.exe",
+    "?:\\**\\sc.exe",
+    "?:\\**\\cmd.exe"
+   ]
+  },
+  {
+   "id": "Elastic.BinaryMasqueradingviaUntrustedPath",
+   "_note": "Binary Masquerading via Untrusted Path",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 35dedf0c-8db6-4d70-b2dc-a133b808211f",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\at.exe",
+    "?:\\**\\atbroker.exe",
+    "?:\\**\\bcdedit.exe",
+    "?:\\**\\cmstp.exe",
+    "?:\\**\\conhost.exe"
+   ]
+  },
+  {
+   "id": "Elastic.BinaryProxyExecutionviaAppVLP",
+   "_note": "Binary Proxy Execution via AppVLP",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 1fe0df3c-89fd-498a-ac50-28f21d7b0f28",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.BinaryProxyExecutionviaPester",
+   "_note": "Binary Proxy Execution via Pester",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections bbc7e649-dc8e-401f-a6e4-d2d668aef4ac",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.BinaryProxyExecutionviaRundll32",
+   "_note": "Binary Proxy Execution via Rundll32",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f60455df-5054-49ff-9ff7-1dc4e37b6ea7",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe"
+   ]
+  },
+  {
+   "id": "Elastic.BinaryProxyExecutionviaTTDInject",
+   "_note": "Binary Proxy Execution via TTDInject",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 658efff4-b1b7-4ab7-ba1f-7ce295d3df05",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\TTDInject.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.BinaryProxyExecutionviaWindowsOpenSSH",
+   "_note": "Binary Proxy Execution via Windows OpenSSH",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections a9b41132-04c7-421e-9aaf-b2c8718a66d0",
+   "kinds": [
+    "processcreate"
+   ],
+   "contains": [
+    "localcommand=@echo off &&",
+    "command=cmd /c",
+    "command=\\"
+   ]
+  },
+  {
+   "id": "Elastic.BrowserProcessStartedinaHiddenDesktop",
+   "_note": "Browser Process Started in a Hidden Desktop",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 51f30ba4-ec1e-4a83-9c69-14bc8d46a6e5",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\chrome.exe",
+    "?:\\**\\msedge.exe",
+    "?:\\**\\brave.exe",
+    "?:\\**\\whale.exe",
+    "?:\\**\\browser.exe"
+   ]
+  },
+  {
+   "id": "Elastic.CommandObfuscationviaUnicodeModifierLetters",
+   "_note": "Command Obfuscation via Unicode Modifier Letters",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2c7b91fa-f43d-46aa-887d-e5f3f032b29e",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\reg.exe",
+    "?:\\**\\net.exe",
+    "?:\\**\\net1.exe",
+    "?:\\**\\certutil.exe",
+    "?:\\**\\MSHTA.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.ControlPanelProcesswithUnusualArguments",
+   "_note": "Control Panel Process with Unusual Arguments",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections a4862afb-1292-4f65-a15f-8d6a8019b5e2",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.CrossProcessAPIActivitywithTruncatedStack",
+   "_note": "Cross Process API Activity with Truncated Stack",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 002d9a6d-c09e-4d3f-a1c1-05b92dbdbb67",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\bash.exe",
+    "?:\\**\\perl.exe",
+    "?:\\**\\ssh.exe",
+    "?:\\**\\sh.exe"
+   ]
+  },
+  {
+   "id": "Elastic.CursorHidingUtilityviaScreenConnect",
+   "_note": "Cursor Hiding Utility via ScreenConnect",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c8c028db-4123-4f13-9318-03975f4a78f7",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\HideUL*.exe",
+    "?:\\**\\HideCursor*.exe",
+    "?:\\**\\HideUL.exe",
+    "?:\\**\\HideCursor.exe"
+   ]
+  },
+  {
+   "id": "Elastic.DLLDroppedbyMSIEXECfollowedbySideLoad",
+   "_note": "DLL Dropped by MSIEXEC followed by SideLoad",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 1543ed0b-2d7b-42f9-93d2-bf9bfd8759e3",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\msiexec.exe"
+   ]
+  },
+  {
+   "id": "Elastic.DLLExecutionviaVisualStudioLiveShare",
+   "_note": "DLL Execution via Visual Studio Live Share",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections a5416b1f-fc3f-4162-936d-34086689c3b0",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\vsls-agent.exe"
+   ]
+  },
+  {
+   "id": "Elastic.DLLInjectionviaMavInjectUtility",
+   "_note": "DLL Injection via MavInject Utility",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections fccfdee7-b2be-4656-a3ab-9c2808aeff53",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\mavinject*.exe",
+    "?:\\**\\mavinject*.exe"
+   ]
+  },
+  {
+   "id": "Elastic.DLLSideLoadingofafiledroppedbyMicrosoftOffice",
+   "_note": "DLL Side Loading of a file dropped by Microsoft Office",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 68218637-3940-42cb-b2b7-0610fc1dde56",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WINWORD.EXE",
+    "?:\\**\\EXCEL.EXE",
+    "?:\\**\\POWERPNT.EXE",
+    "?:\\**\\MSACCESS.EXE",
+    "?:\\**\\MSPUB.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.EvasionviaDeviceCredentialDeployment",
+   "_note": "Evasion via Device Credential Deployment",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 6c8c6292-a7f0-49b3-9c24-f4147ad7b860",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\DeviceCredentialDeployment.exe"
+   ]
+  },
+  {
+   "id": "Elastic.EvasionviaFileNameMasquerading",
+   "_note": "Evasion via File Name Masquerading",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ccfca0c7-c975-4735-82bd-954ffbafd00b",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\*   pdf.exe",
+    "?:\\**\\*_pdf.exe",
+    "?:\\**\\*_PO_N.*PDF.exe",
+    "?:\\**\\*                    .exe",
+    "?:\\**\\*\\u{202E}*"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionviaDCOMExcelApplication",
+   "_note": "Execution via DCOM Excel Application",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections e9825fa0-7fc3-468e-84dc-386aa9f92d20",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\FOXPROW.exe",
+    "?:\\**\\SCHDPLUS.exe",
+    "?:\\**\\WINPROJ.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionviaMsiExecDownloadAndExecuteCustomAction",
+   "_note": "Execution via MsiExec DownloadAndExecute CustomAction",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 70c01e6b-bc59-411e-9bf7-6a46e08d953b",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionviaProgramCompatibilityAssistant",
+   "_note": "Execution via Program Compatibility Assistant",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 812a9a02-aac3-43b9-873a-70c2882fe19b",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\pcalua.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionviaRenamedSignedBinaryProxy",
+   "_note": "Execution via Renamed Signed Binary Proxy",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b0207677-5041-470b-981d-13ab956cf5b4",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cscript.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\PowerShell.EXE",
+    "?:\\**\\Cmd.Exe",
+    "?:\\**\\MSHTA.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionviaWindowsCommandLineDebuggingUtility",
+   "_note": "Execution via Windows Command Line Debugging Utility",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 57710bb9-a8d3-41ca-9b50-0f6765e9c2d7",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cdb.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionviaWindowsInstallerTransforms",
+   "_note": "Execution via Windows Installer Transforms",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 4b2f842b-8a9e-4e9d-91ae-0ef875efd561",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\msiexec.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ImageHollowfromUnusualStack",
+   "_note": "Image Hollow from Unusual Stack",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 446e61bf-8370-45df-88ab-7b213ee653db",
+   "kinds": [
+    "processcreate"
+   ],
+   "contains": [
+    "--no-sandbox"
+   ]
+  },
+  {
+   "id": "Elastic.IndirectCommandExecutionviaConsoleWindowHost",
+   "_note": "Indirect Command Execution via Console Window Host",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 4b61b37d-c569-444a-bafa-e29d221ee55c",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.IndirectCommandExecutionviaForFiles",
+   "_note": "Indirect Command Execution via ForFiles",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 78afa378-d1c4-4b83-a261-ce1c90f1cbf9",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe"
+   ]
+  },
+  {
+   "id": "Elastic.IngressDLLTransferfollowedbyDLLSideLoading",
+   "_note": "Ingress DLL Transfer followed by DLL SideLoading",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7543f65d-5a1a-4f88-a2d7-ddbc18672217",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\MSHTA.EXE",
+    "?:\\**\\CertUtil.exe",
+    "?:\\**\\CertReq.exe",
+    "?:\\**\\PrintBrm.exe",
+    "?:\\**\\curl.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ManagedNETCodeExecutionviaPowerShell",
+   "_note": "Managed .NET Code Execution via PowerShell",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections cd886776-8790-4724-9484-3f0008b87da7",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\csc.exe"
+   ]
+  },
+  {
+   "id": "Elastic.MsiexecExecutionviaaWindowsScriptInterpreter",
+   "_note": "Msiexec Execution via a Windows Script Interpreter",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 1eae6aaf-7854-4fa7-8470-f19f87f9802a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\cmstp.exe"
+   ]
+  },
+  {
+   "id": "Elastic.NetworkConnectionviaProcesswithUnusualArguments",
+   "_note": "Network Connection via Process with Unusual Arguments",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 95601d8b-b969-4189-9744-090140ae29e6",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\AddInProcess.exe",
+    "?:\\**\\AddInProcess32.exe",
+    "?:\\**\\AddInUtil.exe",
+    "?:\\**\\AppLaunch.exe",
+    "?:\\**\\aspnet_compiler.exe"
+   ]
+  },
+  {
+   "id": "Elastic.NetworkModuleLoadedfromSuspiciousUnbackedMemory",
+   "_note": "Network Module Loaded from Suspicious Unbacked Memory",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections aa265fbd-4c57-46ff-9e89-0635101cc50d",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ParentProcessPIDSpoofing",
+   "_note": "Parent Process PID Spoofing",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 816ba7e7-519a-4f85-be2a-bacd6ccde57f",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cpptools.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\RobloxApp.exe",
+    "?:\\**\\pmlauncher.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PayloadDecodedviaCertUtil",
+   "_note": "Payload Decoded via CertUtil",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections dbc72ac5-a004-45de-916d-e8aac82c4789",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\certutil.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialDefenseEvasionviaFilterManagerControlProgram",
+   "_note": "Potential Defense Evasion via Filter Manager Control Program",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5b39f347-077c-4a1e-8d3c-6f7789ca09e8",
+   "kinds": [
+    "processcreate"
+   ],
+   "contains": [
+    "security"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialDLLHijackingviaEnvironmentPaths",
+   "_note": "Potential DLL Hijacking via Environment Paths",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 971ff66d-a0fe-4fdc-aa74-3cb1a19336f4",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\explorer.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialDLLSideLoadviaaRenamedSignedBinary",
+   "_note": "Potential DLL SideLoad via a Renamed Signed Binary",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b117a187-3677-4891-ac4c-12677b5773a7",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\calc.exe",
+    "?:\\**\\ClientConsole.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialEvasionviaASPNETCompiler",
+   "_note": "Potential Evasion via ASP.NET Compiler",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2aa05bad-c402-4504-9fbe-cc2fb273193a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\aspnet_compiler.exe",
+    "?:\\**\\aspnet_compiler.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialEvasionviadotNETFrameworkInstallationUtility",
+   "_note": "Potential Evasion via dotNET Framework Installation Utility",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7558b740-a23a-4c73-a060-12ed4e1ddc14",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\installutil.exe",
+    "?:\\**\\InstallUtil.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialEvasionviaIntelGfxDownloadWrapper",
+   "_note": "Potential Evasion via Intel GfxDownloadWrapper",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections aafe3c78-15d9-4853-a602-663b8fada5b5",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\GfxDownloadWrapper.exe",
+    "?:\\**\\GfxDownloadWrapper.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialImageLoadwithaSpoofedCreationTime",
+   "_note": "Potential Image Load with a Spoofed Creation Time",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 69b2dd59-13ba-4bda-8d0d-cf0e28eb1323",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\xcopy.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialMasqueradingasSVCHOST",
+   "_note": "Potential Masquerading as SVCHOST",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5b00c9ba-9546-47cc-8f9f-1c1a3e95f65c",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\svchost.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialMasqueradingasWindowsErrorManager",
+   "_note": "Potential Masquerading as Windows Error Manager",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ace0bb76-290f-4f5f-a21f-c3b13ee415a9",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WerFault.exe",
+    "?:\\**\\wermgr.exe",
+    "?:\\**\\WerFaultSecure.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialOperationviaDirectSyscall",
+   "_note": "Potential Operation via Direct Syscall",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 30106950-2383-49cd-b462-ed55be29b10b",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WerFault.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialParentProcessPIDSpoofingviaMalSecLogon",
+   "_note": "Potential Parent Process PID Spoofing via MalSecLogon",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 3bd31cbf-b581-41b7-b021-020cc64cfd9d",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\VCPkgSrv.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialProcessCreationviaShellCode",
+   "_note": "Potential Process Creation via ShellCode",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 58b996a5-634c-4205-9ffa-a6f2b8ebc1ad",
+   "kinds": [
+    "processcreate"
+   ],
+   "contains": [
+    "sc start lenovopcmanagerservice"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialRemoteCodeInjection",
+   "_note": "Potential Remote Code Injection",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f1d05929-4271-4d39-9cae-05eab6d4efca",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialShellcodeInjectionviaaWebShell",
+   "_note": "Potential Shellcode Injection via a WebShell",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 38da66fc-171f-49f6-9144-bac4abb2f47b",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\w3wp.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialShellcodeInjectionviaCLR",
+   "_note": "Potential Shellcode Injection via CLR",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 1370f164-1809-4668-ad6c-dbf5bd278120",
+   "kinds": [
+    "processcreate"
+   ],
+   "contains": [
+    "--enable-speech-input"
+   ]
+  },
+  {
+   "id": "Elastic.PrivilegeEscalationviaMicrosoftExchangeDLLHijacking",
+   "_note": "Privilege Escalation via Microsoft Exchange DLL Hijacking",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 861b403e-1bbb-4e5f-a19d-f1ea2ded2296",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\w3wp.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ProcessCreationfromBackedRWXMemory",
+   "_note": "Process Creation from Backed RWX Memory",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 13dadee2-f4b8-4877-8b9c-37ce59f82432",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\python.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ProcessCreationwithUnusualMitigation",
+   "_note": "Process Creation with Unusual Mitigation",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d09ce1d0-f961-4eae-906c-22e551a1c3b6",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ProcessExplorerDeviceAccessbyUnusualProcess",
+   "_note": "Process Explorer Device Access by Unusual Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9c4bd6d6-9e2f-4ce2-8266-923e1799726c",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\procexp64.exe",
+    "?:\\**\\procexp.exe",
+    "?:\\**\\Handle64.exe",
+    "?:\\**\\Handle.exe",
+    "?:\\**\\procexp64a.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ProcessMemoryWritetoaNonChildProcess",
+   "_note": "Process Memory Write to a Non Child Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections fa2e2435-d285-485e-9890-dff92cb78ab7",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\UnrealEditor.exe",
+    "?:\\**\\UE4Editor.exe",
+    "?:\\**\\UnrealEditor-Win64-DebugGame.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ProtectedProcessfromUnusualParent",
+   "_note": "Protected Process from Unusual Parent",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9dbdcb78-6f0c-48cd-bfb8-46078de392ad",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\services.exe"
+   ]
+  },
+  {
+   "id": "Elastic.RegistryModificationviaWMIStdRegProv",
+   "_note": "Registry Modification via WMI StdRegProv",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 325933f6-e0b9-4cd2-bc4f-a91d78f97f1d",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe"
+   ]
+  },
+  {
+   "id": "Elastic.Regsvr32ScriptletExecution",
+   "_note": "Regsvr32 Scriptlet Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 0524c24c-e45e-4220-b21a-abdba0c46c4d",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\regsvr32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.Regsvr32withUnusualArguments",
+   "_note": "Regsvr32 with Unusual Arguments",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5db08297-bf72-49f4-b426-f405c2b01326",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\regsvr32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.RemoteFileExecutionviaMSIEXEC",
+   "_note": "Remote File Execution via MSIEXEC",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8ba98e28-d83e-451e-8df7-f0964f7e69b6",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\devinit.exe",
+    "?:\\**\\msiexec.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\*setup*",
+    "?:\\**\\msiexec.exe"
+   ]
+  },
+  {
+   "id": "Elastic.RemoteMemoryWritetoanonChildProcess",
+   "_note": "Remote Memory Write to a non Child Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f5bbe671-5351-4566-b708-6e09d1de7dd2",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.RemoteMemoryWritetoTrustedTargetProcess",
+   "_note": "Remote Memory Write to Trusted Target Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5c6c166c-a894-4263-918a-c7632014a486",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.RemoteProcessMemoryWritebyLowReputationModule",
+   "_note": "Remote Process Memory Write by Low Reputation Module",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 54916896-1f73-441d-acec-1141094b15e3",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.RemoteThreadContextManipulation",
+   "_note": "Remote Thread Context Manipulation",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c456266f-e920-4acb-9b32-711fa7b94ca5",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\csc.exe"
+   ]
+  },
+  {
+   "id": "Elastic.RenamedAutoItScriptsInterpreter",
+   "_note": "Renamed AutoIt Scripts Interpreter",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 99f2327e-871f-4b8a-ae75-d1c4697aefe4",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\AutoIt*.exe",
+    "?:\\**\\AutoIt*.exe"
+   ]
+  },
+  {
+   "id": "Elastic.RenamedThirdPartyAdministratorTools",
+   "_note": "Renamed Third Party Administrator Tools",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b707de5c-8e4d-4d2c-be22-b09a7e82b73f",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\*procdump*.exe",
+    "?:\\**\\*psexec*.exe",
+    "?:\\**\\*sdelete*",
+    "?:\\**\\sdelete.exe"
+   ]
+  },
+  {
+   "id": "Elastic.RenamedWindowsAutomatonScriptInterpreter",
+   "_note": "Renamed Windows Automaton Script Interpreter",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 92d720dd-93b2-49e0-b68a-d5d6acbe4910",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\AutoHotkey*.exe",
+    "?:\\**\\InternalAHK.exe",
+    "?:\\**\\KIX*.EXE",
+    "?:\\**\\rebol-view*.exe",
+    "?:\\**\\KIX32.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.Rundll32orRegsvr32ExecutinganOverSizedFile",
+   "_note": "Rundll32 or Regsvr32 Executing an OverSized File",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b58a6662-cc72-4c1c-a24e-703427f3b725",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\control.exe"
+   ]
+  },
+  {
+   "id": "Elastic.Rundll32orRegsvr32LoadedaDLLfromUnbackedMemory",
+   "_note": "Rundll32 or Regsvr32 Loaded a DLL from Unbacked Memory",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 226df8a0-6ef8-4965-91b4-7ce64078c206",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.RunDLL32Regsvr32LoadsaDLLDownloadedviaBITS",
+   "_note": "RunDLL32/Regsvr32 Loads a DLL Downloaded via BITS",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 74c1fd79-5961-4f1d-8ff8-b810b7c88545",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\svchost.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.RunDLL32withUnusualArguments",
+   "_note": "RunDLL32 with Unusual Arguments",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections cfaf983e-1129-464c-b0aa-270f42e20d3d",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ScriptExecutionviaMicrosoftHTMLApplication",
+   "_note": "Script Execution via Microsoft HTML Application",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f0630213-c4c4-4898-9514-746395eb9962",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\mshta.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ShellcodeExecutionfromLowReputationModule",
+   "_note": "Shellcode Execution from Low Reputation Module",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9fda6a38-3822-45b6-b621-02f750e8cf0d",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\msiexec.exe",
+    "?:\\**\\setup.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ShellcodeInjectionviaPowerShell",
+   "_note": "Shellcode Injection via PowerShell",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 98fffa16-53e1-4db9-9126-2d0441cac417",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\pwsh.exe",
+    "?:\\**\\powershell_ise.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousAPIcallviaaWindowsInstallerModule",
+   "_note": "Suspicious API call via a Windows Installer Module",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 43e9d254-28e9-463d-9bc3-5e51721d4b8a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\msiexec.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousAPICallviaWindowsScriptInterpreter",
+   "_note": "Suspicious API Call via Windows Script Interpreter",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 58adbf08-73bd-4bd3-a74c-6b0f82d23a82",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\cmstp.exe",
+    "?:\\**\\msxsl.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousBitsadminActivity",
+   "_note": "Suspicious Bitsadmin Activity",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 676ac66c-4899-498f-ae21-ed5620af5477",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\bitsadmin.exe",
+    "?:\\**\\bitsadmin.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousControlPanelDLLLoadedbyExplorer",
+   "_note": "Suspicious Control Panel DLL Loaded by Explorer",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 1dbf6ac3-540a-4214-8173-9aa93232da38",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\explorer.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\mmc.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousDLLRegisterServerExecutionviaMSIEXEC",
+   "_note": "Suspicious DLLRegisterServer Execution via MSIEXEC",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ed77616c-8f97-472b-bb15-532af004e82a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\msiexec.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutionfromanOversizedExecutable",
+   "_note": "Suspicious Execution from an Oversized Executable",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7a804cf1-aec7-474d-a776-7e78f6b14658",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\winword.exe",
+    "?:\\**\\excel.exe",
+    "?:\\**\\powerpnt.exe",
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutionviaDCOM",
+   "_note": "Suspicious Execution via DCOM",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8f3b570f-afe6-4974-8842-b6ac71cd9ea9",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutionviaDotNetRemoting",
+   "_note": "Suspicious Execution via DotNet Remoting",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5bc7a8f8-4de8-4af4-bea4-cba538e54a5c",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\AddInProcess.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousImageLoadfromaStompedModule",
+   "_note": "Suspicious Image Load from a Stomped Module",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 27cb2961-ddd1-4f4c-89bd-715de642e71a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\msedge.exe",
+    "?:\\**\\msedgewebview2.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousImageLoadfromSMBShares",
+   "_note": "Suspicious Image Load from SMB Shares",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c9674e88-8423-442a-9712-ba6271bcff10",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\UiPath.ActivityCompiler.CommandLine.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousImageLoadfromanISOMountedDevice",
+   "_note": "Suspicious ImageLoad from an ISO Mounted Device",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 779b9502-7912-4773-95a1-51cd702a71c8",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\odbcconf.exe",
+    "?:\\**\\certoc.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousImageLoadviaODBCDriverConfigurationProgram",
+   "_note": "Suspicious ImageLoad via ODBC Driver Configuration Program",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 1faebe83-38d7-4390-b6bd-9c6b851e47c4",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\odbcconf.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousImageLoadviaWindowsCertOC",
+   "_note": "Suspicious ImageLoad via Windows CertOC",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 6fcbf73f-4413-4689-be33-61b0d6bd0ffc",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\certoc.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousImageLoadviaWindowsUpdateAutoUpdateClient",
+   "_note": "Suspicious ImageLoad via Windows Update Auto Update Client",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 3788c03d-28a5-4466-b157-d6dd4dc449bb",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wuauclt.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousMsiExecChildProcess",
+   "_note": "Suspicious MsiExec Child Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 877c6bd9-8df1-4a15-aa97-2a091731b15d",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\cmd.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousNTDLLImageLoad",
+   "_note": "Suspicious NTDLL Image Load",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5eb3c0b3-8d11-439d-b26d-d7623c5b3723",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\notepad.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousParentChildRelationship",
+   "_note": "Suspicious Parent-Child Relationship",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 18a26e3e-e535-4d23-8ffa-a3cdba56d16e",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\autochk.exe",
+    "?:\\**\\consent.exe",
+    "?:\\**\\RuntimeBroker.exe",
+    "?:\\**\\SearchIndexer.exe",
+    "?:\\**\\smss.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousProcesswithaSpoofedParent",
+   "_note": "Suspicious Process with a Spoofed Parent",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 667a1895-5920-4fb2-820f-16c356f79341",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\WerFault.exe",
+    "?:\\**\\devenv.exe",
+    "?:\\**\\PowerToys.exe",
+    "?:\\**\\notification_helper.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousRemoteMemoryAllocation",
+   "_note": "Suspicious Remote Memory Allocation",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b2104624-d0e8-4864-8266-605056c6469a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousRemoteProcessSuspendActivity",
+   "_note": "Suspicious Remote Process Suspend Activity",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9e533f20-733e-4d71-bbe5-2ab5939aaf57",
+   "kinds": [
+    "processcreate"
+   ],
+   "contains": [
+    "--type=crashpad-handler"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousSuspendedProcessCreation",
+   "_note": "Suspicious Suspended Process Creation",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 391f1e23-9ee0-4fa4-82b7-a54bebfa077d",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousWindowsDefenderExclusionsAddedviaPowerShell",
+   "_note": "Suspicious Windows Defender Exclusions Added via PowerShell",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2ad8b514-baf0-4e29-a712-d6734868aa57",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\WScript.exe",
+    "?:\\**\\msiexec.exe",
+    "?:\\**\\cmd.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousWindowsExplorerExecution",
+   "_note": "Suspicious Windows Explorer Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f8ec5b76-53cf-4989-b451-7d16abec7298",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\explorer.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousWindowsSandboxExecution",
+   "_note": "Suspicious Windows Sandbox Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 201220cd-bb74-4909-aeb5-c876bcc35870",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wsb.exe",
+    "?:\\**\\WindowsSandboxClient.exe",
+    "?:\\**\\WindowsSandbox.exe",
+    "?:\\**\\schtasks.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousWMICXSLScriptExecution",
+   "_note": "Suspicious WMIC XSL Script Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 18371ec4-ee2f-465b-8757-ee726914006c",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WMIC.exe",
+    "?:\\**\\wmic.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SystemBootFilesPermissionChange",
+   "_note": "System Boot Files Permission Change",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8b32486f-4a3b-4e2b-afca-a02db8185e50",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\icacls.exe",
+    "?:\\**\\takeown.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SystemUtilityExecutionfromUnbackedMemory",
+   "_note": "System Utility Execution from Unbacked Memory",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f4a8c2e1-6b3d-4f9a-8e2c-1d5a7b9e0f43",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\reg.exe",
+    "?:\\**\\schtasks.exe",
+    "?:\\**\\sc.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\cmd.exe"
+   ]
+  },
+  {
+   "id": "Elastic.UnsignedDLLloadedbyRundll32viaCOM",
+   "_note": "Unsigned DLL loaded by Rundll32 via COM",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d7b30f32-4e92-496e-9cf5-c46d985f66cd",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\RUNDLL32.EXE",
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.UntrustedDLLLoadedbyaPersistentProgram",
+   "_note": "Untrusted DLL Loaded by a Persistent Program",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 29007eb1-40d9-47fa-82c0-d862db0586b4",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.UnusualDLLExtensionLoadedbyRundll32orRegsvr32",
+   "_note": "Unusual DLL Extension Loaded by Rundll32 or Regsvr32",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 76da5dca-ffe5-4756-85ba-3ac2e6ccf623",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.UnusualNetworkConnectionviaRunDLL32",
+   "_note": "Unusual Network Connection via RunDLL32",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2e708541-c6e8-4ded-923f-78a6c160987e",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.UnusualProcessRunningasAntimalwareProtected",
+   "_note": "Unusual Process Running as Antimalware Protected",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 952e978e-5326-42d4-95df-9fceae0bca70",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\AddInProcess.exe",
+    "?:\\**\\AddInProcess32.exe",
+    "?:\\**\\AddInUtil.exe",
+    "?:\\**\\AppLaunch.exe",
+    "?:\\**\\aspnet_compiler.exe"
+   ]
+  },
+  {
+   "id": "Elastic.VirtualAllocAPICallfromanUnsignedDLL",
+   "_note": "VirtualAlloc API Call from an Unsigned DLL",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 96ffa829-b9fc-4456-be96-2b59b8facaed",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\msiexec.exe",
+    "?:\\**\\setup.exe"
+   ]
+  },
+  {
+   "id": "Elastic.VirtualProtectviaIndirectSyscall",
+   "_note": "VirtualProtect via Indirect Syscall",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections e7d63d66-2d46-4051-a304-4c34f7bbf11d",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.WindowsDefenderExclusionsviaWMI",
+   "_note": "Windows Defender Exclusions via WMI",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 73310ee3-5e48-4680-b7c5-c096813c7f03",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\wmic.exe"
+   ]
+  },
+  {
+   "id": "Elastic.WindowsErrorManagerReportingMasquerading",
+   "_note": "Windows Error Manager/Reporting Masquerading",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 3d16f5f9-da4c-4b15-a501-505761b75ca6",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wermgr.exe",
+    "?:\\**\\WerFault.exe"
+   ]
+  },
+  {
+   "id": "Elastic.WindowsFirewallExceptionListModifiedviaUntrustedProcess",
+   "_note": "Windows Firewall Exception List Modified via Untrusted Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5c01669c-e1cc-4acc-95b6-8b5e4a92c970",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\netsh.exe"
+   ]
+  },
+  {
+   "id": "Elastic.WindowsInstallerExecutionviaExplorer",
+   "_note": "Windows Installer Execution via Explorer",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 65a7fb56-6f18-43d2-b799-a5b7359c8a3b",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\msiexec.exe"
+   ]
+  },
+  {
+   "id": "Elastic.WindowsSystemModuleRemoteHooking",
+   "_note": "Windows System Module Remote Hooking",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 4c10ee1d-8373-4450-bf5c-81ce138739a1",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.WriteProcessMemorytoSuspiciousMemoryLocation",
+   "_note": "WriteProcessMemory to Suspicious Memory Location",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 1a1c26bb-7fe5-4683-9b94-bc1d89782873",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExternalIPAddressDiscoveryviaaTrustedProgram",
+   "_note": "External IP Address Discovery via a Trusted Program",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 51894221-7657-4b56-9406-e080e19ad159",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialHawkEyesStealerInfection",
+   "_note": "Potential HawkEyes Stealer Infection",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 583448c6-986f-412b-8947-e3895bfc9426",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\chrome.exe",
+    "?:\\**\\msedge.exe",
+    "?:\\**\\brave.exe",
+    "?:\\**\\browser.exe",
+    "?:\\**\\dragon.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousSecurityProductEnumeration",
+   "_note": "Suspicious Security Product Enumeration",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8749c08b-58f5-4e7c-ab15-3551b7541f7a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\cscript.exe"
+   ]
+  },
+  {
+   "id": "Elastic.NETCOMobjectcreatedinnonstandardWindowsScriptInterpreter",
+   "_note": ".NET COM object created in non-standard Windows Script Interpreter",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 1e9ac3fe-edb4-d669-71ab-220acc092982",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cscript.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\mshta.exe"
+   ]
+  },
+  {
+   "id": "Elastic.AttempttoMountaRemoteWebDavShare",
+   "_note": "Attempt to Mount a Remote WebDav Share",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 0a364281-5edc-4f75-a839-48b150cec3f2",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\explorer.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\net.exe",
+    "?:\\**\\expand.exe",
+    "?:\\**\\xcopy.exe"
+   ]
+  },
+  {
+   "id": "Elastic.CommandandScriptingInterpreterfromSuspiciousParent",
+   "_note": "Command and Scripting Interpreter from Suspicious Parent",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 61b8b978-847b-4b1f-9771-b646cde53a9a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.CommandShellActivityStartedviaRunDLL32",
+   "_note": "Command Shell Activity Started via RunDLL32",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b8a0a3aa-0345-4035-b41d-f758a6c59a78",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.CommandShellExecutionfromUntrustedOrigin",
+   "_note": "Command Shell Execution from Untrusted Origin",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9287bf52-d1d8-499e-a135-a64645da6870",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.CurlHTTPFetchPipedtoCmdorNodeviaCommandShell",
+   "_note": "Curl HTTP Fetch Piped to Cmd or Node via Command Shell",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections a8d3e441-2b0c-4e91-bf22-1d9c8f7a6e5d",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe"
+   ]
+  },
+  {
+   "id": "Elastic.DynwrapxImageLoadviaWindowsScripts",
+   "_note": "Dynwrapx Image Load via Windows Scripts",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 4cd6f758-0057-4e8a-9701-20b6116c2118",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\wmic.exe",
+    "?:\\**\\cmstp.exe"
+   ]
+  },
+  {
+   "id": "Elastic.EmbeddedExecutableviaWindowsShortcutFile",
+   "_note": "Embedded Executable via Windows Shortcut File",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9fdd772b-b483-404f-bc02-7ec87e332bec",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.EncodedPowershellExecutionviaMsiExec",
+   "_note": "Encoded Powershell Execution via MsiExec",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5a7148dc-338a-4998-8adb-5b64d7557dfc",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\msiexec.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionfromUnusualDirectory",
+   "_note": "Execution from Unusual Directory",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 16c84e67-e5e7-44ff-aefa-4d771bcafc0c",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\cmstp.exe",
+    "?:\\**\\RegAsm.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionfromZIPFileviaExplorer",
+   "_note": "Execution from ZIP File via Explorer",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 6631e7e4-ecca-4f34-88e1-b86a4ab711b1",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\cmstp.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionofaFileDownloadedviaWindowsOpenSSH",
+   "_note": "Execution of a File Downloaded via Windows OpenSSH",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2d8c7caa-a661-4989-be4f-289e4678bd5a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionofaWindowsScriptDownloadedviaaLOLBIN",
+   "_note": "Execution of a Windows Script Downloaded via a LOLBIN",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f60d4c82-2de5-4c70-95f5-cde9f3ad41a7",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cscript.exe",
+    "?:\\**\\certutil.exe",
+    "?:\\**\\bitsadmin.exe",
+    "?:\\**\\CertReq.exe",
+    "?:\\**\\curl.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionofaWindowsScriptwithUnusualFileExtension",
+   "_note": "Execution of a Windows Script with Unusual File Extension",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b76c0a04-b504-4a2f-a0cf-b4175a2f3eea",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\wscript.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionviaObfuscatedPowerShellScript",
+   "_note": "Execution via Obfuscated PowerShell Script",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ce95fc52-051e-4409-9c99-f2daf3e6e609",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionviaObfuscatedWindowsScript",
+   "_note": "Execution via Obfuscated Windows Script",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections bf252955-4332-4179-870b-6f33745c48ce",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cscript.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionviaOutlookApplicationCOMObject",
+   "_note": "Execution via Outlook Application COM Object",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 17030515-5ed0-43c8-9602-f97cbebd43c0",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\outlook.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionviaSyncAppvPublishingServer",
+   "_note": "Execution via SyncAppvPublishingServer",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 96a12f63-320b-4738-bca5-5cf80fc89ede",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\cmd.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionviaWMIActiveScriptEventConsumer",
+   "_note": "Execution via WMI ActiveScript Event Consumer",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 396f3062-05ba-4594-b83e-9bd6597f0e5e",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wmic.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionviaWMICommandLineEventConsumer",
+   "_note": "Execution via WMI CommandLine Event Consumer",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections fd597bc7-8cf6-4dec-8bc0-bda7696bbbdb",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wmic.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionviaWMIfollowedbyNetworkConnection",
+   "_note": "Execution via WMI followed by Network Connection",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections cf738466-9fff-44d9-8603-4a7e6e6c8d1f",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WerFault.exe"
+   ]
+  },
+  {
+   "id": "Elastic.JAVAApplicationExecutionfromSuspiciousPaths",
+   "_note": "JAVA Application Execution from Suspicious Paths",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b5d02713-e392-47c4-b38b-10b68dbc00a6",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\javaw.exe"
+   ]
+  },
+  {
+   "id": "Elastic.JAVAApplicationwithUnusualFileExtension",
+   "_note": "JAVA Application with Unusual File Extension",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 13615fd4-b220-4033-ab4f-8b16b9beae57",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\javaw.exe"
+   ]
+  },
+  {
+   "id": "Elastic.JavaDropfollowedbynetworkactivity",
+   "_note": "Java Drop followed by network activity",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections bb794072-bdcb-4877-bc81-06d2cdd9014b",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\javaw.exe"
+   ]
+  },
+  {
+   "id": "Elastic.Nodejsexecutionfollowedbynetworkactivity",
+   "_note": "Node.js execution followed by network activity",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections e22838d1-b241-4d77-9a00-ca316531cc82",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\node.exe"
+   ]
+  },
+  {
+   "id": "Elastic.NodejsRecentlyDroppedExecutingFilewithUnusualExtension",
+   "_note": "Node.js Recently Dropped Executing File with Unusual Extension",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f2b7c9e6-4e8d-9f3b-a0c1-7d6e5f4b3a2e",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\node.exe"
+   ]
+  },
+  {
+   "id": "Elastic.OversizedWindowsScriptExecution",
+   "_note": "Oversized Windows Script Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections e8dded92-4ef5-4322-8098-98e7cb33994f",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\wscript.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialCommandandControlviaWindowsScripts",
+   "_note": "Potential Command and Control via Windows Scripts",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 3121956f-8c0b-40ef-b98d-7b7b0ab02d2e",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\AutoIt*.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialExecutionviaClickfixPhishing",
+   "_note": "Potential Execution via Clickfix Phishing",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7bcc28b7-d1ce-4586-bc46-63ca31156d7a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\pwsh.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\curl.exe",
+    "?:\\**\\msiexec.exe",
+    "?:\\**\\mshta.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialExecutionviaZIPExec",
+   "_note": "Potential Execution via ZIPExec",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8eb74917-9363-4073-a09b-c47101f52c40",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmdkey.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialPayloadDownloadviaFingerLOLBin",
+   "_note": "Potential Payload Download via Finger LOLBin",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 3260bb0d-7b35-4c7a-b59a-35ca8dbd3856",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\finger.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialPowerShellEmpireExecution",
+   "_note": "Potential PowerShell Empire Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 97c40962-ab00-4741-b8f9-8c03b5f0eaa7",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialShellExecutionviaNetCat",
+   "_note": "Potential Shell Execution via NetCat",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2e80dd26-3966-4a16-9fad-ac643b5dd66e",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PowerShellEngineLoadedviaInjection",
+   "_note": "PowerShell Engine Loaded via Injection",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c5473399-8d0b-4cf2-a1a2-0c856649396a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\LegacyVSTSPowerShellHost.exe",
+    "?:\\**\\SqlIaaSExtensionDeployer.exe",
+    "?:\\**\\wacrun.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PowerShellExecutionfromWinGetConfigurationRemotingServer",
+   "_note": "PowerShell Execution from WinGet Configuration Remoting Server",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f1a2b3c4-d5e6-4789-a012-3456789abcde",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\ConfigurationRemotingServer.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PowershellExecutionviaNamedPipe",
+   "_note": "Powershell Execution via Named Pipe",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c286b078-793f-4c51-a49a-27948e0ed741",
+   "kinds": [
+    "processcreate"
+   ],
+   "contains": [
+    "azqbjahqaiabtahkacwb0aguabqauaekatwauafaaaqbwaguacwauae4ayqbtaguazabqagkacablafmazqbyahyazqbyafmadabyaguayqbtacgajwbpag4acwbwa"
+   ]
+  },
+  {
+   "id": "Elastic.PowershellExecutionviaRunscripthelper",
+   "_note": "Powershell Execution via Runscripthelper",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c199e7d9-0cbe-4190-a3c1-c552e64f1b6c",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\runscripthelper.exe",
+    "?:\\**\\runscripthelper.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ProcessCreationfromanUnusualWMIClient",
+   "_note": "Process Creation from an Unusual WMI Client",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2cbb7988-4fea-4242-a0c0-25f4dd068946",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ScriptExecutionfromWebDav",
+   "_note": "Script Execution from WebDav",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 4bdd5646-f7b2-4e1d-962d-fd0f591f8f87",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\conhost.exe",
+    "?:\\**\\replace.exe",
+    "?:\\**\\wscript.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousAPICallfromaPowerShellScript",
+   "_note": "Suspicious API Call from a PowerShell Script",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 6ad0c702-ddf0-4631-ac43-37eeea444ee6",
+   "kinds": [
+    "processcreate"
+   ],
+   "contains": [
+    "powershell -noprofile -nologo -inputformat text -outputformat text -noninteractive -executionpolicy bypass -command -"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousChildProcessfromWinGetConfigurationRemotingServe",
+   "_note": "Suspicious Child Process from WinGet Configuration Remoting Server",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections a3c7e9b1-2d4f-5a6c-8e0b-1f3d5a7c9e0b",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\pwsh.exe",
+    "?:\\**\\cmd.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousCmdExecutionviaWMI",
+   "_note": "Suspicious Cmd Execution via WMI",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 242ccb88-5e28-4a74-ac6a-ff0e4c814ad8",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\mysqld.exe",
+    "?:\\**\\mysql.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousCommandExecutionviaWindowsRun",
+   "_note": "Suspicious Command Execution via Windows Run",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f4f436c8-5c4a-4f61-b0cc-17b154920887",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\curl.exe",
+    "?:\\**\\msiexec.exe",
+    "?:\\**\\mshta.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousDescendantProcessExecutionviaWindowsRun",
+   "_note": "Suspicious Descendant Process Execution via Windows Run",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9afd4fdc-15bc-4725-9164-dfcc2f1cb5ee",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\curl.exe",
+    "?:\\**\\msiexec.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\wscript.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutionfromaWindowsScript",
+   "_note": "Suspicious Execution from a Windows Script",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c89c8742-9040-4de8-b3cf-477407fafac1",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cscript.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\AutoIt*.exe",
+    "?:\\**\\reg.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutionfromMSSQLService",
+   "_note": "Suspicious Execution from MSSQL Service",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 547636af-cad2-4be0-a74e-613c7bb86664",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\vpnbridge.exe",
+    "?:\\**\\certutil.exe",
+    "?:\\**\\bitsadmin.exe",
+    "?:\\**\\vpnbridge.exe",
+    "?:\\**\\bitsadmin.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutionviaSQLPowerShell",
+   "_note": "Suspicious Execution via SQL PowerShell",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d111e88f-c5d2-41b4-b294-1f9cfea93b6c",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\SQLToolsPS.exe",
+    "?:\\**\\sqlps.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutionviaWindowsManagementInstrumentation",
+   "_note": "Suspicious Execution via Windows Management Instrumentation",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7e554c18-6435-41ce-b57b-d0ac3b73817f",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\wmic.exe",
+    "?:\\**\\wscript.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousImageLoadviaWindowsScripts",
+   "_note": "Suspicious Image Load via Windows Scripts",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 23e29d07-7584-465e-8a6d-912d9ea254a6",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\wmic.exe",
+    "?:\\**\\cmstp.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousJavaExecutionviaaWindowsScript",
+   "_note": "Suspicious Java Execution via a Windows Script",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 15b1d979-5be0-4e7f-9202-0c4cfd76b146",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\Java*.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousJavaScriptExecutionviaDeno",
+   "_note": "Suspicious JavaScript Execution via Deno",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ff18d24b-2ba6-4691-a17f-75c4380d0965",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\deno.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousOversizedScriptExecution",
+   "_note": "Suspicious Oversized Script Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7be3d607-5c11-4609-91b9-0a3cf10cac8e",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\explorer.exe",
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\winrar.exe",
+    "?:\\**\\expand.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousPHPScriptExecution",
+   "_note": "Suspicious PHP Script Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections fb54419b-1284-4e85-abfd-aac59db82c8b",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousPowerShellDownloads",
+   "_note": "Suspicious PowerShell Downloads",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7200673e-588c-45d5-be48-bc5c7a908d6b",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\pwsh.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\pwsh.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousPowerShellExecution",
+   "_note": "Suspicious PowerShell Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 65784f6e-247a-466b-bbfb-cd92024f7e82",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\explorer.exe",
+    "?:\\**\\python*.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousPowerShellExecutionviaWindowsScripts",
+   "_note": "Suspicious PowerShell Execution via Windows Scripts",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 3899dd3b-f31a-4634-8467-55326cd87597",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\pwsh.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousWindowsCommandShellExecution",
+   "_note": "Suspicious Windows Command Shell Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8dd7588d-fc28-40c0-adfb-14789c763984",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousWindowsComponentObjectModelviaDLLHOST",
+   "_note": "Suspicious Windows Component Object Model via DLLHOST",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f678ec9a-c348-485c-ac9e-84b0923ff5f5",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousWindowsScriptFileName",
+   "_note": "Suspicious Windows Script File Name",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8c69476a-d8ea-46da-8052-6a4f9254125c",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\javaw.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\mshta.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousWindowsScriptInterpreterChildProcess",
+   "_note": "Suspicious Windows Script Interpreter Child Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 83da4fac-563a-4af8-8f32-5a3797a9068e",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\odbcconf.exe",
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\curl.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousWindowsScriptProcessExecution",
+   "_note": "Suspicious Windows Script Process Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ffbab5db-73ae-42fd-a33f-36bf649f41cc",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cscript.exe"
+   ]
+  },
+  {
+   "id": "Elastic.UnusualPowerShellEngineImageLoad",
+   "_note": "Unusual PowerShell Engine ImageLoad",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f57505bb-a1d2-4d3b-b7b5-1d81d7bdb80e",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\dllhost.exe",
+    "?:\\**\\SearchFilterHost.exe",
+    "?:\\**\\RuntimeBroker.exe",
+    "?:\\**\\smartscreen.exe"
+   ]
+  },
+  {
+   "id": "Elastic.WindowsScriptExecutionfromArchiveFile",
+   "_note": "Windows Script Execution from Archive File",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 816e1e39-e1a3-4935-9b7b-18395d244670",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe"
+   ]
+  },
+  {
+   "id": "Elastic.WindowsShortcutFileEmbeddedObjectExecution",
+   "_note": "Windows Shortcut File Embedded Object Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8076640d-ec66-4d24-a252-ee2f054e00a1",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe"
+   ]
+  },
+  {
+   "id": "Elastic.BCDEditSafeModeCommandExecution",
+   "_note": "BCDEdit Safe Mode Command Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 6d660b32-23bf-434b-a588-1cdc91224664",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\bcdedit.exe",
+    "?:\\**\\WINWORD.EXE",
+    "?:\\**\\EXCEL.EXE",
+    "?:\\**\\POWERPNT.EXE",
+    "?:\\**\\MSACCESS.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.InhibitSystemRecoveryviaMicrosoftOfficeProcess",
+   "_note": "Inhibit System Recovery via Microsoft Office Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 58a08390-e69d-4b32-9487-1d1ddb16ba09",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WINWORD.EXE",
+    "?:\\**\\EXCEL.EXE",
+    "?:\\**\\POWERPNT.EXE",
+    "?:\\**\\MSACCESS.EXE",
+    "?:\\**\\MSPUB.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.InhibitSystemRecoveryviaObfuscatedCommands",
+   "_note": "Inhibit System Recovery via Obfuscated Commands",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 99358f31-a84a-4f92-bb91-4370083acda0",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\pwsh.exe",
+    "?:\\**\\cmd.exe",
+    "?:\\**\\wmic.exe",
+    "?:\\**\\vssadmin.exe"
+   ]
+  },
+  {
+   "id": "Elastic.InhibitSystemRecoveryviaRenamedUtilities",
+   "_note": "Inhibit System Recovery via Renamed Utilities",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 153f52e2-2fe5-420b-8691-ddb8562b99d7",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\vssadmin.exe",
+    "?:\\**\\bcdedit.exe",
+    "?:\\**\\wbadmin.exe",
+    "?:\\**\\vssadmin.exe",
+    "?:\\**\\bcdedit.exe"
+   ]
+  },
+  {
+   "id": "Elastic.InhibitSystemRecoveryviaSignedBinaryProxy",
+   "_note": "Inhibit System Recovery via Signed Binary Proxy",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 740ad26d-3e67-47e1-aff1-adb47a697375",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\regasm.exe"
+   ]
+  },
+  {
+   "id": "Elastic.InhibitSystemRecoveryviaStoppingBackupServices",
+   "_note": "Inhibit System Recovery via Stopping Backup Services",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 220ab556-e008-44d4-9c50-44d455225eee",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\java*.exe"
+   ]
+  },
+  {
+   "id": "Elastic.InhibitSystemRecoveryviaUntrustedParentProcess",
+   "_note": "Inhibit System Recovery via Untrusted Parent Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d3588fad-43ae-4f2d-badd-15a27df72132",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\bcdedit.exe",
+    "?:\\**\\wmic.exe",
+    "?:\\**\\vssadmin.exe",
+    "?:\\**\\bcdedit.exe",
+    "?:\\**\\wbadmin.exe"
+   ]
+  },
+  {
+   "id": "Elastic.InhibitSystemRecoveryviaWindowsCommandShell",
+   "_note": "Inhibit System Recovery via Windows Command Shell",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d3588fad-43ae-4f2d-badd-15a27df72133",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\bcdedit.exe",
+    "?:\\**\\wbadmin.exe",
+    "?:\\**\\vssadmin.exe",
+    "?:\\**\\wmic.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialCryptoMiningActivity",
+   "_note": "Potential Crypto Mining Activity",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections fe082539-a528-4453-ac19-34d57f2f7730",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ShadowCopyDeletionviaWindowsManagementInstrumentation",
+   "_note": "Shadow Copy Deletion via Windows Management Instrumentation",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c8591841-6b50-42ea-a6c2-7f88b19897f0",
+   "kinds": [
+    "processcreate"
+   ],
+   "contains": [
+    "powershell  -executionpolicy bypass -file \\"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousFileRenamebyanUnusualProcess",
+   "_note": "Suspicious File Rename by an Unusual Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections df874d7e-6639-44ce-b47d-96254022ccd5",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.DLLLoadedfromaMacroEnabledDocument",
+   "_note": "DLL Loaded from a Macro Enabled Document",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9ebda43a-16dd-4d9e-ab7c-c1056e7d959a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WINWORD.EXE",
+    "?:\\**\\EXCEL.EXE",
+    "?:\\**\\POWERPNT.EXE",
+    "?:\\**\\mspub.exe",
+    "?:\\**\\fltldr.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionfromaMacroEnabledOfficeDocument",
+   "_note": "Execution from a Macro Enabled Office Document",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 1c4047ca-a69b-473f-a93e-5660e012d9a5",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionfromaRemoteWorkingDirectory",
+   "_note": "Execution from a Remote Working Directory",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections fc2debc9-b8ad-45e3-b95a-b18ada0350b0",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\excel.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionofCommonlyAbusedUtilitiesviaExplorerTrampoline",
+   "_note": "Execution of Commonly Abused Utilities via Explorer Trampoline",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5e8498bb-8cc0-412f-9017-793d94ab76a5",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cscript.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\regsvr32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionofFileWrittenorModifiedbyMicrosoftEquationEditor",
+   "_note": "Execution of File Written or Modified by Microsoft Equation Editor",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8bc4f22c-9bb1-4c76-a7b6-195bee3579db",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\eqnedt32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionofFileWrittenorModifiedbyMicrosoftOffice",
+   "_note": "Execution of File Written or Modified by Microsoft Office",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 901f0c30-a7c5-40c5-80e3-a50c6744632f",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WINWORD.EXE",
+    "?:\\**\\EXCEL.EXE",
+    "?:\\**\\POWERPNT.EXE",
+    "?:\\**\\MSACCESS.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionviaaSuspiciousWMIClient",
+   "_note": "Execution via a Suspicious WMI Client",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b0a0d293-f85e-4994-97e6-95541c0bc181",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\cmd.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionviaMicrosoftExcelXLLAddIn",
+   "_note": "Execution via Microsoft Excel XLL Add-In",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9efd977a-6d4a-4cc8-8ab3-355587b0ef69",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\EXCEL.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.FileExecutionviaMicrosoftHTMLHelp",
+   "_note": "File Execution via Microsoft HTML Help",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9c3b13f6-bc26-4397-9721-4ba23ddd1014",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\hh.exe"
+   ]
+  },
+  {
+   "id": "Elastic.MicrosoftOfficeFileExecutionviaScriptInterpreter",
+   "_note": "Microsoft Office File Execution via Script Interpreter",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 54aabea0-3687-4ef1-b70c-015ca588e563",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WINWORD.EXE",
+    "?:\\**\\EXCEL.EXE",
+    "?:\\**\\POWERPNT.EXE",
+    "?:\\**\\MSACCESS.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.MicrosoftOfficeFileExecutionviaWMI",
+   "_note": "Microsoft Office File Execution via WMI",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 792411bd-59ef-4ac0-89be-786d52d1a5c8",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WINWORD.EXE",
+    "?:\\**\\EXCEL.EXE",
+    "?:\\**\\POWERPNT.EXE",
+    "?:\\**\\MSACCESS.EXE",
+    "?:\\**\\MSPUB.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.MicrosoftOfficeLoadedaDroppedExecutableFile",
+   "_note": "Microsoft Office Loaded a Dropped Executable File",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections a0a82ad6-98ed-4426-abd8-52e7b052e297",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WINWORD.EXE",
+    "?:\\**\\EXCEL.EXE",
+    "?:\\**\\POWERPNT.EXE",
+    "?:\\**\\MSACCESS.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.MicrosoftOfficeProcessSettingPersistenceviaStartup",
+   "_note": "Microsoft Office Process Setting Persistence via Startup",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2b8ea430-897d-486c-85a8-add9d7072ff3",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\EQNEDT32.EXE",
+    "?:\\**\\WINWORD.EXE",
+    "?:\\**\\EXCEL.EXE",
+    "?:\\**\\POWERPNT.EXE",
+    "?:\\**\\MSPUB.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialCVE202533053Exploitation",
+   "_note": "Potential CVE-2025-33053 Exploitation",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 023ef149-c929-4f34-8384-20c0c0b9c2f7",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\iediagcmd.exe",
+    "?:\\**\\route.exe",
+    "?:\\**\\netsh.exe",
+    "?:\\**\\ipconfig.exe",
+    "?:\\**\\dxdiag.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialDecoyDocumentviaUserExecution",
+   "_note": "Potential Decoy Document via User Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5ec7d995-c321-4866-b304-8cc5c4bb6157",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\WINWORD.EXE",
+    "?:\\**\\AcroRd32.exe",
+    "?:\\**\\chrome.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialWebShellviaScreenConnectServer",
+   "_note": "Potential WebShell via ScreenConnect Server",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 10265eab-b3b0-4ecb-bed2-5b4f4a5a4e28",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\pwsh.exe",
+    "?:\\**\\powershell_ise.exe",
+    "?:\\**\\csc.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialWinRARCVE202338831Exploitation",
+   "_note": "Potential WinRAR CVE-2023-38831 Exploitation",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 1a3b0389-eeb3-46f6-a304-e1983a4dae09",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WinRAR.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PowerShellObfuscationSpawnedviaMicrosoftOffice",
+   "_note": "PowerShell Obfuscation Spawned via Microsoft Office",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 93ef8a09-0f8d-4aa1-b0fb-47d5d5b40cf2",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\pwsh.exe",
+    "?:\\**\\excel.exe",
+    "?:\\**\\powerpnt.exe",
+    "?:\\**\\winword.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ProcessCreationviaMicrosoftOfficeAddIns",
+   "_note": "Process Creation via Microsoft Office Add-Ins",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b9956c53-30e1-4c13-b75f-addb3a032f83",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\csc.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ScriptFileWrittenbyMicrosoftOfficeProcess",
+   "_note": "Script File Written by Microsoft Office Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 78e2e5e1-e727-4106-9206-8cf43b9f8919",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\winword.exe",
+    "?:\\**\\excel.exe",
+    "?:\\**\\outlook.exe",
+    "?:\\**\\powerpnt.exe",
+    "?:\\**\\eqnedt32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SignedBinaryExecutionviaMicrosoftOffice",
+   "_note": "Signed Binary Execution via Microsoft Office",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 321e7877-075a-4582-8eff-777dde15e787",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WINWORD.EXE",
+    "?:\\**\\EXCEL.EXE",
+    "?:\\**\\POWERPNT.EXE",
+    "?:\\**\\MSACCESS.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutionfromaPDFDocuments",
+   "_note": "Suspicious Execution from a PDF Documents",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 4994b3af-632c-41b8-9bff-d96488b1af52",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\chrome.exe",
+    "?:\\**\\firefox.exe",
+    "?:\\**\\msedge.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\wscript.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutionfromINETCache",
+   "_note": "Suspicious Execution from INET Cache",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7731dc20-5216-49dc-95fe-a29321a345d5",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutionviaCompiledHTMLFile",
+   "_note": "Suspicious Execution via Compiled HTML File",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections e2554e2b-7333-4379-88af-67e5bfac677a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\MSHTA.EXE",
+    "?:\\**\\CertUtil.exe",
+    "?:\\**\\CertReq.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutionviaMicrosoftOfficeCmdURLHandler",
+   "_note": "Suspicious Execution via Microsoft OfficeCmd URL Handler",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 12e6ac2e-a429-4f54-abb2-eaa5713a4d06",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\LocalBridge.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutionviaShellBrowserWindowShellWindowCOM",
+   "_note": "Suspicious Execution via ShellBrowserWindow/ShellWindow COM",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections cbbb130f-d9d3-459d-a796-c61ee27f9f70",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WINWORD.EXE",
+    "?:\\**\\EXCEL.EXE",
+    "?:\\**\\POWERPNT.EXE",
+    "?:\\**\\MSACCESS.EXE",
+    "?:\\**\\wscript.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousFileDroppedbyaMacroEnabledDocument",
+   "_note": "Suspicious File Dropped by a Macro Enabled Document",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9eca0b31-cf47-4120-afe9-9badb0c308e0",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WINWORD.EXE",
+    "?:\\**\\EXCEL.EXE",
+    "?:\\**\\POWERPNT.EXE",
+    "?:\\**\\mspub.exe",
+    "?:\\**\\fltldr.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousMicrosoftHTMLHelpDescendant",
+   "_note": "Suspicious Microsoft HTML Help Descendant",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f79a18a4-e8d8-481f-bf66-04941f7b549a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe",
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousMicrosoftIISWorkerDescendant",
+   "_note": "Suspicious Microsoft IIS Worker Descendant",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 89c9c5a0-a136-41e9-8cc8-f21ef5ad894b",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\w3wp.exe",
+    "?:\\**\\net.exe",
+    "?:\\**\\net1.exe",
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousMicrosoftOfficeChildProcess",
+   "_note": "Suspicious Microsoft Office Child Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c34a9dca-66cf-4283-944d-1800b28ae690",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\explorer.exe",
+    "?:\\**\\WerFault.exe",
+    "?:\\**\\splwow64.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\schtasks.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousMicrosoftOfficeEmbeddedObject",
+   "_note": "Suspicious Microsoft Office Embedded Object",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections a3afbd2f-e9e6-41d9-ad24-aecb6a4b6906",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\winword.exe",
+    "?:\\**\\excel.exe",
+    "?:\\**\\powerpnt.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousMicrosoftOneNoteChildProcess",
+   "_note": "Suspicious Microsoft OneNote Child Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 28297d1e-c2a9-442c-9e48-98fe8ce36fab",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\explorer.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\bitsadmin.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousNetworkConnectionfromMicrosoftEquationEditor",
+   "_note": "Suspicious Network Connection from Microsoft Equation Editor",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 365571bb-2b93-4ae8-8c39-0558f8a6c4cc",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\EQNEDT32.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousProcessfromFortiClientVPNTraceScript",
+   "_note": "Suspicious Process from FortiClient VPN Trace Script",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 1b054bc6-d0e1-40bd-aed8-91c4b455cbc4",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\msiexec.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\bitsadmin.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousWindowsServerUpdateServiceChildProcess",
+   "_note": "Suspicious Windows Server Update Service Child Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b2768980-3858-4bc7-a08e-c9bd9d6bb314",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WsusService.exe",
+    "?:\\**\\w3wp.exe"
+   ]
+  },
+  {
+   "id": "Elastic.UntrustedDocumentOpenedviaMicrosoftOffice",
+   "_note": "Untrusted Document Opened via Microsoft Office",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2887ca7c-40b9-4d04-ab9c-65a5c0428ab8",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\EXCEL.EXE",
+    "?:\\**\\WINWORD.EXE",
+    "?:\\**\\POWERPNT.EXE",
+    "?:\\**\\BrowserSubprocess.exe",
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.UntrustedFileExecutionviaMicrosoftOffice",
+   "_note": "Untrusted File Execution via Microsoft Office",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections bb23a662-2d75-4714-837d-4ec9c2e772a5",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\WINWORD.EXE",
+    "?:\\**\\EXCEL.EXE",
+    "?:\\**\\POWERPNT.EXE",
+    "?:\\**\\MSACCESS.EXE"
+   ]
+  },
+  {
+   "id": "Elastic.WindowsCommandShellSpawnedviaMicrosoftOffice",
+   "_note": "Windows Command Shell Spawned via Microsoft Office",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2a396a3c-b343-42a9-b74b-c5b9925b6ee2",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe"
+   ]
+  },
+  {
+   "id": "Elastic.WMIImageLoadviaMicrosoftOffice",
+   "_note": "WMI Image Load via Microsoft Office",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 46952f58-6741-4280-8e74-fa43f63c9604",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\excel.exe",
+    "?:\\**\\powerpnt.exe",
+    "?:\\**\\winword.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\cmd.exe"
+   ]
+  },
+  {
+   "id": "Elastic.WPSOfficeExploitviaDLLHijack",
+   "_note": "WPS Office Exploit via DLL Hijack",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ad9f49b7-08f3-4929-b9b1-3ff2c1a3afa3",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\promecefpluginhost.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionofaFileDroppedfromSMB",
+   "_note": "Execution of a File Dropped from SMB",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections be55434a-ae96-437e-aaaf-9fb60cd7dff4",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wmiprvse.exe",
+    "?:\\**\\wsmprovhost.exe",
+    "?:\\**\\RemComSvc*.exe",
+    "?:\\**\\psexesvc*.exe",
+    "?:\\**\\MOMAgentInstaller.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ExecutionofaFileDroppedfromSMBviaServices",
+   "_note": "Execution of a File Dropped from SMB via Services",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 713501c8-d1fa-49be-bf91-0ae916a088f6",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\PSEXESVC.EXE",
+    "?:\\**\\psexesvc.exe",
+    "?:\\**\\MOMAgentInstaller.exe",
+    "?:\\**\\dotnet-hosting-*-win.exe",
+    "?:\\**\\dpmac.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ImageLoadofaFiledroppedviaSMB",
+   "_note": "ImageLoad of a File dropped via SMB",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections fdf66d17-0e2e-4667-a145-620bc1204c69",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\svchost.exe",
+    "?:\\**\\lsass.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialLateralMovementviaSMBExec",
+   "_note": "Potential Lateral Movement via SMBExec",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c6a9046e-7ca3-460b-9707-f17e6dfabcb6",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ChromiumExtensionLoadedfromUnusualParent",
+   "_note": "Chromium Extension Loaded from Unusual Parent",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d7fda3d7-fe77-49c2-8b50-d28a6da206c4",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe"
+   ]
+  },
+  {
+   "id": "Elastic.MicrosoftOfficeAddInLoaded",
+   "_note": "Microsoft Office AddIn Loaded",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections aaa80718-1ed9-43bd-bcf7-97f2a6c93ea8",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\winword.exe",
+    "?:\\**\\excel.exe"
+   ]
+  },
+  {
+   "id": "Elastic.NetworkConnectionviaStartupItem",
+   "_note": "Network Connection via Startup Item",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 0b33141a-3f73-4414-ba90-d8410e6ab176",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cscript.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\mshta.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PersistenceviaBITSSetNotifyCmdLineMethod",
+   "_note": "Persistence via BITS SetNotifyCmdLine Method",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 3400fac0-3978-4cc5-a82d-69d08625c3ad",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\wmic.exe",
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialExecutionviaShortcutModification",
+   "_note": "Potential Execution via Shortcut Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 6b045c74-157d-4f05-b08f-620ce9ea96e9",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ScheduledTaskbyaLowReputationProcess",
+   "_note": "Scheduled Task by a Low Reputation Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 6fa88d6b-e4cf-4862-ad8e-7c7022773e74",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\svchost.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ScheduledTaskCreationfromSuspiciousParent",
+   "_note": "Scheduled Task Creation from Suspicious Parent",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 0ce4faf0-1fe4-4455-a152-bd923e1fbdf6",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\schtasks.exe",
+    "?:\\**\\schtasks.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ScheduledTaskCreationviaUnsignedParent",
+   "_note": "Scheduled Task Creation via Unsigned Parent",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections bcafc042-2aaa-4011-8650-1621e3bd6807",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\schtasks.exe",
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\schtasks.exe",
+    "?:\\**\\sctasks.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ScheduledTaskfromaBrowserorCompressionUtilityDescendant",
+   "_note": "Scheduled Task from a Browser or Compression Utility Descendant",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 21cd57eb-b211-4f06-8e4e-cdafa4fdb8ca",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\svchost.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ScheduledTaskfromaRemovableorMountedISODevice",
+   "_note": "Scheduled Task from a Removable or Mounted ISO Device",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 3c12c648-e29f-4bff-9157-b07f2cbddf1a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\schtasks.exe",
+    "?:\\**\\svchost.exe"
+   ]
+  },
+  {
+   "id": "Elastic.ServiceInstalledbyanUnusualMicrosoftSignedProcess",
+   "_note": "Service Installed by an Unusual Microsoft Signed Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 07f2c66e-46e3-4ce2-aca1-291172fc88fc",
+   "kinds": [
+    "processcreate"
+   ],
+   "contains": [
+    "-executionpolicy unrestricted -file",
+    "c:\\\\windows\\\\system32\\\\dllhost.exe /processid:{02d4b3f1-fd88-11d1-960d-00805fc79235}"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutionviaMicrosoftExchangeTransportAgent",
+   "_note": "Suspicious Execution via Microsoft Exchange Transport Agent",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 243315b3-8664-4869-a3f4-197eb54c1446",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\certutil.exe",
+    "?:\\**\\bitsadmin.exe",
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousScheduledTaskCreation",
+   "_note": "Suspicious Scheduled Task Creation",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections beebd95c-93f4-46d2-a902-053bfe78686b",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\schtasks.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousScheduledTaskCreationviaMasqueradedXMLFile",
+   "_note": "Suspicious Scheduled Task Creation via Masqueraded XML File",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 1efc0496-106b-4c09-b99b-91cdd17ba7b3",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\schtasks.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousWindowsScheduleChildProcess",
+   "_note": "Suspicious Windows Schedule Child Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections eb04896b-935f-4d12-b2ad-579db82e1f42",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\cmd.exe",
+    "?:\\**\\mshta.exe"
+   ]
+  },
+  {
+   "id": "Elastic.AccessTokenManipulationviaChildProcess",
+   "_note": "Access Token Manipulation via Child Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8bdd523d-7a18-4706-bbe0-1a2525c6979f",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\msbuild.exe",
+    "?:\\**\\wscript.exe",
+    "?:\\**\\cscript.exe"
+   ]
+  },
+  {
+   "id": "Elastic.NewCredentialLogonbyaSuspiciousProcess",
+   "_note": "NewCredential Logon by a Suspicious Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2d560886-0d75-4b85-a909-a006063057d3",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\powershell_ise.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialExecutionviaTokenTheft",
+   "_note": "Potential Execution via Token Theft",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections a2d5bdc0-b6e8-4d09-8bfe-ea22b7966141",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialPrivilegeEscalationviaTokenImpersonation",
+   "_note": "Potential Privilege Escalation via Token Impersonation",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 46de65b8-b873-4ae7-988d-12dcdc6fa605",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialUACBypassviaIElevatedFactoryServer",
+   "_note": "Potential UAC Bypass via IElevatedFactoryServer",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 99da9371-dca4-400c-8b62-3c222553d2d3",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\dllhost.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PrivilegeEscalationviaEXTENDEDSTARTUPINFO",
+   "_note": "Privilege Escalation via EXTENDED STARTUPINFO",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2afd9e7f-99e0-4a4d-a6e3-9e9db730f63b",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\powershell.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\cmd.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PrivilegeEscalationviaNTLMRelay2Self",
+   "_note": "Privilege Escalation via NTLMRelay2Self",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections cabd7f21-70ff-429b-8818-f210ba603461",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.PrivilegeEscalationviaSeImpersonatePrivilege",
+   "_note": "Privilege Escalation via SeImpersonatePrivilege",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections e9d6f6a5-c375-4313-b269-1a8d42c64480",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousDNSLookupforMicrosoftDefenderDefinitionUpdates",
+   "_note": "Suspicious DNS Lookup for Microsoft Defender Definition Updates",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections e3f5a7b9-1c2d-4e6f-8a0b-2c4d6e8f0a1b",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutionasSystemviaWindowsCommandShell",
+   "_note": "Suspicious Execution as System via Windows Command Shell",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 4d1a0064-f5d3-46df-8e23-5a9d78635764",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\cmd.exe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousExecutionviaWindowsServices",
+   "_note": "Suspicious Execution via Windows Services",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 84595d39-df78-49d6-a999-48792482b255",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\mshta.exe",
+    "?:\\**\\msbuild.exe",
+    "?:\\**\\installutil.exe",
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.UACBypassAttemptviaElevatedCOMInternetExplorerAddOnInstall",
+   "_note": "UAC Bypass Attempt via Elevated COM Internet Explorer Add-On Installer",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections badd95ba-2416-4785-8f7f-787952b58a1d",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\dllhost.exe"
+   ]
+  },
+  {
+   "id": "Elastic.UACBypassviaControlPanelExecutionHijack",
+   "_note": "UAC Bypass via Control Panel Execution Hijack",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 0545f127-b1ae-478a-a68a-84f477f765e2",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\sdclt.exe"
+   ]
+  },
+  {
+   "id": "Elastic.UACBypassviaEventViewer",
+   "_note": "UAC Bypass via Event Viewer",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ab29a79a-b3c2-4ae4-9670-70dd0ea68a4a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  },
+  {
+   "id": "Elastic.UACBypassviaHijackingWinMgmtMMC",
+   "_note": "UAC Bypass via Hijacking WinMgmt MMC",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 0723b937-2ca6-4fda-9da6-3de0026f4802",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\mmc.exe"
+   ]
+  },
+  {
+   "id": "Elastic.UACBypassviaMaliciousMMCSnapInExecution",
+   "_note": "UAC Bypass via Malicious MMC Snap-In Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ccdf56a8-697b-497c-ab90-3aa01bfc5f9f",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\mmc.exe"
+   ]
+  },
+  {
+   "id": "Elastic.UntrustedDLLLoadedbyaSystemWindowsProcess",
+   "_note": "Untrusted DLL Loaded by a System Windows Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 39224ead-14f3-4df3-b6ed-ec69dc17db3a",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe",
+    "?:\\**\\regsvr32.exe",
+    "?:\\**\\powershell.exe",
+    "?:\\**\\msiexec.exe",
+    "?:\\**\\svchost.exe"
+   ]
+  },
+  {
+   "id": "Elastic.UnusualPrivilegeEscalationtoSystem",
+   "_note": "Unusual Privilege Escalation to System",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections fc371c1e-8f08-44e7-aec7-8f462afe5262",
+   "kinds": [
+    "processcreate",
+    "processexit"
+   ],
+   "proc_glob": [
+    "?:\\**\\rundll32.exe"
+   ]
+  }
+ ]
+}

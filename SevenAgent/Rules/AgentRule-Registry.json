@@ -1,0 +1,1545 @@
+{
+ "version": "1.0",
+ "_doc": "Elastic protections-artifacts behavior rules (Elastic License v2) migrated to SevenEndPoint telemetry schema 2026-11-26. action=log observe only; category=Registry; source=behavior/rules/windows; cmdline-covered rules are in SevenAgent/agent_rules.json.",
+ "rules": [
+  {
+   "id": "Elastic.NetWireRATRegistryModification",
+   "_note": "NetWire RAT Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 102f340f-1839-4bad-8493-824cc02c4e69",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "software\\netwire\\hostid",
+    "software\\netwire\\install date"
+   ]
+  },
+  {
+   "id": "Elastic.OutlookHomePageRegistryModification",
+   "_note": "Outlook Home Page Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f65102b4-15b1-4e9f-af76-3b8f67201185",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "webview\\inbox\\url"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialPlugXRegistryModification",
+   "_note": "Potential PlugX Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7a201712-9f3c-4f40-b4fc-2418a44b8ecb",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "classes\\ms-pu\\proxy*",
+    "classes\\ms-pu\\clsid*",
+    "hk*\\currentversion\\run",
+    "control\\network\\version"
+   ]
+  },
+  {
+   "id": "Elastic.RemcosRATExePathRegistryModification",
+   "_note": "Remcos RAT ExePath Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d8e20cd0-e00d-4188-8728-b3adccf10495",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "s-1-5-*\\software\\exepath"
+   ]
+  },
+  {
+   "id": "Elastic.RemcosRATRegistryorFileModification",
+   "_note": "Remcos RAT Registry or File Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9769d372-4115-4ef8-8d7b-aaad05dad9ae",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "currentversion\\run\\remcos",
+    "software\\remcos-*\\licence",
+    "software\\remcos-*\\exepath"
+   ]
+  },
+  {
+   "id": "Elastic.AutoLogonsAccessAttemptviaRegistry",
+   "_note": "AutoLogons Access Attempt via Registry",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c0a977b4-1342-4794-9cd2-5d726c26c1b9",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "currentversion\\winlogon\\defaultpassword"
+   ]
+  },
+  {
+   "id": "Elastic.FailedAttemptstoAccessSensitiveFiles",
+   "_note": "Failed Attempts to Access Sensitive Files",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 3163dd96-c677-4f1f-98bf-c8f3c81b197b",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "wow6432node\\teamviewer\\proxypassword",
+    "openvpn-gui\\configs\\*auth-data*"
+   ]
+  },
+  {
+   "id": "Elastic.LSADumpviaSilentProcessExit",
+   "_note": "LSA Dump via SilentProcessExit",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 28969fe6-0ebe-4442-b40c-dbe9b4234f5e",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "currentversion\\silentprocessexit\\lsass*"
+   ]
+  },
+  {
+   "id": "Elastic.RemoteAccesstoSensitiveRegistryKeys",
+   "_note": "Remote Access to Sensitive Registry Keys",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 52741ad7-f7cb-47ae-8ea6-5353e5d0b042",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "sam\\domains\\account",
+    "security\\policy\\secrets",
+    "hklm\\security\\cache*",
+    "domains\\account\\users",
+    "account\\users\\names",
+    "domains\\account\\aliases"
+   ]
+  },
+  {
+   "id": "Elastic.SecurityAccountManagerSAMRegistryAccess",
+   "_note": "Security Account Manager (SAM) Registry Access",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b6e8c090-f0ec-4c4c-af00-55ac2a9f9b41",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "sam\\domains\\account",
+    "domains\\account\\users",
+    "account\\users\\names",
+    "domains\\account\\aliases",
+    "userdontshowinlogonui",
+    "jc_prev_v"
+   ]
+  },
+  {
+   "id": "Elastic.SensitiveFileAccessSSHSavedKeys",
+   "_note": "Sensitive File Access - SSH Saved Keys",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 1487d726-2bd2-4a9e-a9d2-db8aef1d6239",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "simontatham\\putty\\sshhostkeys"
+   ]
+  },
+  {
+   "id": "Elastic.SensitiveFileAccessSystemAdminUtilities",
+   "_note": "Sensitive File Access - System Admin Utilities",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 949c72ee-a283-4673-afe0-7fa72bddc2f6",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "winscp *\\sessions\\password*",
+    "wow6432node\\teamviewer\\proxypassword",
+    "openvpn-gui\\configs\\*auth-data*"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousAccesstoLSASecretsRegistry",
+   "_note": "Suspicious Access to LSA Secrets Registry",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c5ee8453-bc89-42e7-a414-1ba4bec85119",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "security\\policy\\secrets",
+    "hklm\\security\\cache*",
+    "secrets\\dsregcmd\\mutexname",
+    "security\\cache\\nl$1",
+    "secrets\\$machine.acc\\cupdtime",
+    "policy\\secrets\\$machine.acc",
+    "policy\\secrets\\m$_msv1_0_tbal_primary_*",
+    "policy\\secrets\\_sc_citrix encryption service"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousRegistryHiveDump",
+   "_note": "Suspicious Registry Hive Dump",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections e7358500-1ef6-4f81-ab2d-f8da696375e8",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "hklm\\sam",
+    "hklm\\security",
+    "security\\policy\\secrets"
+   ]
+  },
+  {
+   "id": "Elastic.SystemBootKeyRegistryAccess",
+   "_note": "System BootKey Registry Access",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ae7812a1-1329-47b4-9d76-8c7359cda4e4",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "control\\lsa\\skew1*",
+    "control\\lsa\\jd*",
+    "lsa\\jdlsa\\gbg*"
+   ]
+  },
+  {
+   "id": "Elastic.AllowProtectedRenamesRegistryModification",
+   "_note": "AllowProtectedRenames Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 6dad397a-7e26-4c5b-9a24-d19016f2ad03",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "allowprotectedrenames"
+   ]
+  },
+  {
+   "id": "Elastic.AMSIBypassviaCOMRegistryModification",
+   "_note": "AMSI Bypass via COM Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 0a3152e5-122f-4145-a107-7ec789b9b1a3",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "clsid\\{fdb00e52-a214-4aa1-8fba-4357bb0072ec}\\inprocserver*"
+   ]
+  },
+  {
+   "id": "Elastic.AttempttoDisableDriverviaHVCIDisallowedImages",
+   "_note": "Attempt to Disable Driver via HVCIDisallowedImages",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 908bec9a-39c6-4de4-b8e5-25f0b57faa38",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "*controlset*\\ci\\*hvcidisallowedimages*"
+   ]
+  },
+  {
+   "id": "Elastic.AttempttoDisableWindowsDriverBlocklistviaRegistry",
+   "_note": "Attempt to Disable Windows Driver Blocklist via Registry",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 31b7218e-ba98-4228-a39a-d0e0d1c0e5b7",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "ci\\config\\vulnerabledriverblocklistenable"
+   ]
+  },
+  {
+   "id": "Elastic.COMtoNETRedirectionviaRegistry",
+   "_note": "COM to .NET Redirection via Registry",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections bc5df38d-b529-40c8-8f4e-6092b0efe384",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "clsid\\{*}\\treatas"
+   ]
+  },
+  {
+   "id": "Elastic.CrashDumpDisabledviaRegistryModification",
+   "_note": "CrashDump Disabled via Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 77ca3fcc-f607-45e0-837e-e4173e4ffc2a",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "crashdumpenabled"
+   ]
+  },
+  {
+   "id": "Elastic.DefenseEvasionviaRegistryModification",
+   "_note": "Defense Evasion via Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections e3938d6e-8f66-4871-88c7-442a530f8119",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "currentversion\\policies\\system",
+    "settings\\windows.systemtoast.securityandmaintenance\\enabled",
+    "enablelua",
+    "consentpromptbehavioradmin",
+    "promptonsecuredesktop",
+    "disabletaskmgr",
+    "disableregistrytools",
+    "disablearchivescanning"
+   ]
+  },
+  {
+   "id": "Elastic.DisablingHypervisorprotectedCodeIntegrityviaRegistry",
+   "_note": "Disabling Hypervisor-protected Code Integrity via Registry",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 6bda13bc-f952-4353-9a97-2c7a38b21010",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "scenarios\\hypervisorenforcedcodeintegrity\\enabled",
+    "*controlset*\\deviceguard\\hypervisorenforcedcodeintegrity"
+   ]
+  },
+  {
+   "id": "Elastic.DLLControlPanelItemsRegistryModification",
+   "_note": "DLL Control Panel Items Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 340bdcad-187f-4ccb-b84e-34ee70844d78",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "currentversion\\control panel\\cpls"
+   ]
+  },
+  {
+   "id": "Elastic.EndpointSecurityEvasionviaMaliciousAppLockerDenyRules",
+   "_note": "Endpoint Security Evasion via Malicious AppLocker Deny Rules",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2ace03f0-e37f-444a-a208-fa6da672f73c",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "srpv2\\exe\\value"
+   ]
+  },
+  {
+   "id": "Elastic.FirewallPolicyChangedbyaSuspiciousProcess",
+   "_note": "Firewall Policy Changed by a Suspicious Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections bf072c39-90bc-4b1b-9c78-1d8a9bd6f0e1",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "parameters\\firewallpolicy\\firewallrules"
+   ]
+  },
+  {
+   "id": "Elastic.InternetActivityfromSuspiciousUnbackedMemory",
+   "_note": "Internet Activity from Suspicious Unbacked Memory",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7dca0e22-0e3f-4ed0-ad28-eff5617adf75",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\internet settings"
+   ]
+  },
+  {
+   "id": "Elastic.NetworkActivityfromaStompedModule",
+   "_note": "Network Activity from a Stomped Module",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 4388a77b-4ddf-4e15-8314-ecf96c77807a",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\internet settings"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialAutoConfigURLSettingsHijack",
+   "_note": "Potential AutoConfigURL Settings Hijack",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 6dd16a01-b779-4a39-b436-deed75f2c355",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "currentversion\\internet settings\\autoconfigurl"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialEndpointSecurityEvasionviaFirewallRules",
+   "_note": "Potential Endpoint Security Evasion via FirewallRules",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7cfc9edd-d180-43ba-a1d4-7f2eb4285787",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "parameters\\firewallpolicy\\firewallrules"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialEvasionviaMicrosoftBootTimeRemovalDriver",
+   "_note": "Potential Evasion via Microsoft Boot Time Removal Driver",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 6d841ea3-7036-42bb-a59a-45e5bda9a9e4",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "*controlset*\\services\\args"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialEvasionviaStackRumbling",
+   "_note": "Potential Evasion via Stack Rumbling",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d1abaedb-c95a-4c8e-ab8a-baf3b344892f",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "currentversion\\image file execution options\\minimumstackcommitinbytes"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialExecutableStoredintheRegistry",
+   "_note": "Potential Executable Stored in the Registry",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 38386f44-1e2b-4c03-9d3b-d3bc63482616",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "fustmp"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialModuleStompingwithNetworkActivity",
+   "_note": "Potential Module Stomping with Network Activity",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections c059ead9-d15e-4d13-86ee-ac5d8b9d6c34",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\internet settings"
+   ]
+  },
+  {
+   "id": "Elastic.RemoteMSIPackageInstallationviaMSIEXEC",
+   "_note": "Remote MSI Package Installation via MSIEXEC",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 706bf4ca-45b7-4eb1-acae-b1228124594a",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "installsource"
+   ]
+  },
+  {
+   "id": "Elastic.ShadowCopyServiceDisabledviaRegistryModification",
+   "_note": "Shadow Copy Service Disabled via Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b2409cd4-3b23-4b2d-82e4-bbb25594999a",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "services\\vss\\start"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousAntivirusRegistration",
+   "_note": "Suspicious Antivirus Registration",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 38deccde-475d-4d1d-a4a2-50168fdc6c18",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "av\\{*}\\reportingexe",
+    "reportingexe"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousBootExecuteRegistryModification",
+   "_note": "Suspicious BootExecute Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d9748901-b533-4190-9cf1-0c8cd0512094",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "control\\session manager\\bootexecute"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousRemoteRegistryModification",
+   "_note": "Suspicious Remote Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 01c2b2e3-a0a9-4ad1-92e2-1aa80d70de50",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "controlset*\\services\\servicedll",
+    "controlset*\\services\\imagepath",
+    "hkey_users\\*classes\\inprocserver32",
+    "hkey_users\\*classes\\localserver32",
+    "classes\\clsid\\appid",
+    "classes\\clsid\\inprocserver32*",
+    "classes\\appid\\dllsurrogate",
+    "windows\\currentversion\\run"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousShellExtensionHandlerRegistryModification",
+   "_note": "Suspicious Shell Extension Handler Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f7e6d239-9af5-42e3-8d23-91e7188a5cb0",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "shell\\open\\command*"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousWindowsDefenderRegistryModification",
+   "_note": "Suspicious Windows Defender Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 56751d32-cded-41ad-a273-e6860820c4c3",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "disablebehaviormonitoring",
+    "disableonaccessprotection",
+    "disablescanonrealtimeenable",
+    "disablerealtimemonitoring",
+    "disableioavprotection",
+    "disablerawwritenotification",
+    "disablescriptscanning",
+    "disablearchivescanning"
+   ]
+  },
+  {
+   "id": "Elastic.UnusualRegistryModificationviaWMI",
+   "_note": "Unusual Registry Modification via WMI",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 6a99f6e1-95bb-4d69-8743-23bfce24c7ae",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "software\\lansweeper\\remote deployment",
+    "hkey_users\\software\\black ice software llc",
+    "legato\\networker\\quietuninstallstring",
+    "ssprint\\ssn3m\\autoconfig_deviceid",
+    "odbc.ini\\dmg\\driver",
+    "control\\session manager\\pendingfilerenameoperations",
+    "mdm\\jobdb\\urllist",
+    "controlset*\\services\\eventlog"
+   ]
+  },
+  {
+   "id": "Elastic.UnusualWindowsSystemServiceDisabled",
+   "_note": "Unusual Windows System Service Disabled",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7c44cfc6-d336-400e-9cc1-2417dfb5c00a",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "services\\windefend\\start",
+    "services\\securityhealthservice\\start",
+    "services\\sense\\start",
+    "services\\wdboot\\start",
+    "services\\wdfilter\\start",
+    "services\\wdnisdrv\\start",
+    "services\\wdnissvc\\start",
+    "services\\wscsvc\\start"
+   ]
+  },
+  {
+   "id": "Elastic.UserAccountControlDisabledviaRegistry",
+   "_note": "User Account Control Disabled via Registry",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 00976339-61b4-4108-98e5-da0b19b0c680",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "policies\\system\\enablelua"
+   ]
+  },
+  {
+   "id": "Elastic.WaaSMedicSvcCOMTypeLibHijack",
+   "_note": "WaaSMedicSvc COM Type Lib Hijack",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7ca4d620-3611-4c29-80c8-a76a4e67ed9f",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "typelib\\{3ff1aab8-f3d8-11d4-825d-00104b3646c0}\\win??"
+   ]
+  },
+  {
+   "id": "Elastic.WindowsDefenderExclusionsbyExtension",
+   "_note": "Windows Defender Exclusions by Extension",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections bcd02481-8a8a-4b2b-9c29-647bf08b75b2",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows defender\\exclusions\\extensions"
+   ]
+  },
+  {
+   "id": "Elastic.WindowsDefenderExclusionsbyPath",
+   "_note": "Windows Defender Exclusions by Path",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections e6cebe64-0f47-42e9-813e-fd9a53aa59b1",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows defender\\exclusions\\paths",
+    "windows defender\\exclusions\\processes"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousWindowsScriptDownloadedfromtheInternet",
+   "_note": "Suspicious Windows Script Downloaded from the Internet",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8a450438-9413-414b-9d71-cdacd01791b4",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "hkey_users\\*classes",
+    "microsoft\\windows\\currentversion",
+    "microsoft\\windows nt\\currentversion"
+   ]
+  },
+  {
+   "id": "Elastic.VSSServiceDisabledFollowedbyaSuspiciousFileRename",
+   "_note": "VSS Service Disabled Followed by a Suspicious File Rename",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d6cde651-adc9-4074-b167-65e6b82116b4",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "services\\vss\\start"
+   ]
+  },
+  {
+   "id": "Elastic.MicrosoftOfficeFetchingRemoteContent",
+   "_note": "Microsoft Office Fetching Remote Content",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 6b3aa7d9-08c6-4091-aa03-715d25b34000",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "internet\\server cache\\http*"
+   ]
+  },
+  {
+   "id": "Elastic.PotentialMicrosoftOutlookRemoteCodeExecution",
+   "_note": "Potential Microsoft Outlook Remote Code Execution",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 27203f2c-7959-4195-bba1-9f2bdbf75ffa",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "hkey_users\\*_classes\\clsid"
+   ]
+  },
+  {
+   "id": "Elastic.RegistryModificationviaMicrosoftOffice",
+   "_note": "Registry Modification via Microsoft Office",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 926b6cd1-c0c7-46d4-82d6-9deb6ae431d6",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\run",
+    "windows\\currentversion\\runonce",
+    "windows\\currentversion\\runonceex",
+    "currentversion\\explorer\\user shell folders",
+    "currentversion\\explorer\\shell folders",
+    "policies\\explorer\\run",
+    "currentversion\\winlogon\\shell",
+    "hkey_users\\environment\\userinitmprlogonscript"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousMSOfficeExecutionviaDCOM",
+   "_note": "Suspicious MS Office Execution via DCOM",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 6a714747-2671-4523-b233-744f119949b6",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "office\\security\\accessvbom"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousRegistryModificationviaWMI",
+   "_note": "Suspicious Registry Modification via WMI",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5679047e-6a60-47eb-88c8-6bd3421d5d34",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\run",
+    "windows\\currentversion\\runonce",
+    "windows\\currentversion\\runonceex",
+    "policies\\explorer\\run",
+    "currentversion\\winlogon\\shell",
+    "currentversion\\windows\\load",
+    "currentversion\\windows\\run",
+    "currentversion\\windows\\iconservicelib"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousNullSessionPipeRegistryModification",
+   "_note": "Suspicious NullSessionPipe Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 11d374d8-2dad-4d9b-83a2-ee908eac8269",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "lanmanserver\\parameters\\nullsessionpipes"
+   ]
+  },
+  {
+   "id": "Elastic.ComponentObjectModelRegistryModificationbyaLowReputationPr",
+   "_note": "Component Object Model Registry Modification by a Low Reputation Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 02920d68-cd43-47d2-9552-99284979a1c6",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "hkey_users\\*classes\\inprocserver32",
+    "hkey_users\\*classes\\delegateexecute",
+    "hkey_users\\*classes\\treatas",
+    "*classes\\clsid\\scriptleturl"
+   ]
+  },
+  {
+   "id": "Elastic.DualPersistenceviaStartupandScheduledTask",
+   "_note": "Dual Persistence via Startup and Scheduled Task",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8eb8bf95-872b-43c9-9f7c-528d795d6b4e",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\run",
+    "policies\\explorer\\run",
+    "currentversion\\windows\\load",
+    "currentversion\\winlogon\\shell",
+    "hkey_users\\environment\\userinitmprlogonscript",
+    "currentversion\\winlogon\\userinit",
+    "policies\\system\\shell",
+    "scripts\\logoff\\script"
+   ]
+  },
+  {
+   "id": "Elastic.PersistenceviaaProcessfromaRemovableorMountedISODevice",
+   "_note": "Persistence via a Process from a Removable or Mounted ISO Device",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 0cdf1d24-b1c3-4952-a400-5ba3c1491087",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\run",
+    "policies\\explorer\\run",
+    "currentversion\\windows\\load",
+    "currentversion\\winlogon\\shell",
+    "hkey_users\\environment\\userinitmprlogonscript",
+    "currentversion\\winlogon\\userinit",
+    "policies\\system\\shell",
+    "scripts\\logoff\\script"
+   ]
+  },
+  {
+   "id": "Elastic.PersistenceviaAutodialDLLRegistryModification",
+   "_note": "Persistence via AutodialDLL Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2ffc3943-8100-4f77-9c8f-e8f9e185604b",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "winsock2\\parameters\\autodialdll*"
+   ]
+  },
+  {
+   "id": "Elastic.RegistryorFileModificationfromSuspiciousMemory",
+   "_note": "Registry or File Modification from Suspicious Memory",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 280557d4-403b-49e5-a4eb-e043a6ae7674",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\run",
+    "policies\\explorer\\run",
+    "windows\\currentversion\\runonce",
+    "currentversion\\windows\\load",
+    "currentversion\\winlogon\\shell",
+    "hkey_users\\environment\\userinitmprlogonscript",
+    "currentversion\\winlogon\\userinit",
+    "policies\\system\\shell"
+   ]
+  },
+  {
+   "id": "Elastic.RegistryPersistenceviaMicrosoftOfficeDescendantProcess",
+   "_note": "Registry Persistence via Microsoft Office Descendant Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 999e7a9a-334f-4b74-834f-a652f91531f2",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\run",
+    "currentversion\\explorer\\user shell folders",
+    "currentversion\\explorer\\shell folders",
+    "policies\\explorer\\run",
+    "currentversion\\winlogon\\shell",
+    "hkey_users\\environment\\userinitmprlogonscript",
+    "currentversion\\windows\\load",
+    "policies\\system\\shell"
+   ]
+  },
+  {
+   "id": "Elastic.RegistryRunKeyModifiedbyUnusualProcess",
+   "_note": "Registry Run Key Modified by Unusual Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections b2fcbb09-d9bd-4f6c-a08e-247548b4edcd",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\run",
+    "policies\\explorer\\run"
+   ]
+  },
+  {
+   "id": "Elastic.RegistryRunKeyPrefixedwithAsterisk",
+   "_note": "Registry Run Key Prefixed with Asterisk",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 94d35931-5c48-49ed-8c18-d601c4f8aeaa",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\run",
+    "windows\\currentversion\\runonce",
+    "windows\\currentversion\\runonceex",
+    "policies\\explorer\\run",
+    "logmeinrescue",
+    "gotoassist"
+   ]
+  },
+  {
+   "id": "Elastic.ScriptInterpreterProcessWritingtoCommonlyAbusedPersistence",
+   "_note": "Script Interpreter Process Writing to Commonly Abused Persistence Locations",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections be42f9fc-bdca-41cd-b125-f223d09eef69",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\run",
+    "windows\\currentversion\\runonce",
+    "windows\\currentversion\\runonceex",
+    "policies\\explorer\\run"
+   ]
+  },
+  {
+   "id": "Elastic.SelfServicePersistencebyanUnsignedProcess",
+   "_note": "Self Service Persistence by an Unsigned Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections e5ad5d97-da99-4371-9611-b6dfa8e55e30",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "*controlset*\\services\\imagepath"
+   ]
+  },
+  {
+   "id": "Elastic.StartupPersistencebyaLowReputationProcess",
+   "_note": "Startup Persistence by a Low Reputation Process",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 45322752-e899-40ee-a0ba-b4d8d38ed151",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\run",
+    "policies\\explorer\\run",
+    "currentversion\\windows\\load",
+    "currentversion\\winlogon\\shell",
+    "hkey_users\\environment\\userinitmprlogonscript",
+    "currentversion\\winlogon\\userinit",
+    "policies\\system\\shell",
+    "scripts\\logoff\\script"
+   ]
+  },
+  {
+   "id": "Elastic.StartupPersistencefromaBrowserorCompressionUtilityDescenda",
+   "_note": "Startup Persistence from a Browser or Compression Utility Descendant",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections e05ccd29-43d0-4ae4-a142-2ae4dd7b86e8",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\run",
+    "policies\\explorer\\run",
+    "currentversion\\windows\\load",
+    "currentversion\\winlogon\\shell",
+    "hkey_users\\environment\\userinitmprlogonscript",
+    "currentversion\\winlogon\\userinit",
+    "policies\\system\\shell",
+    "scripts\\logoff\\script"
+   ]
+  },
+  {
+   "id": "Elastic.StartupPersistencefromBackedRWXMemory",
+   "_note": "Startup Persistence from Backed RWX Memory",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 15c48f2d-e461-40a9-accd-090a0863ea10",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\run",
+    "policies\\explorer\\run"
+   ]
+  },
+  {
+   "id": "Elastic.StartupPersistenceviaWindowsScriptInterpreter",
+   "_note": "Startup Persistence via Windows Script Interpreter",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections a85000c8-3eac-413b-8353-079343c2b6f0",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\run",
+    "windows\\currentversion\\runonce",
+    "windows\\currentversion\\runonceex",
+    "policies\\explorer\\run",
+    "hkey_users\\*classes\\inprocserver32",
+    "hkey_users\\*classes\\localserver32",
+    "h*\\runonce\\update*"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousBrowserFilesModification",
+   "_note": "Suspicious Browser Files Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 7df7fca3-8a91-4a54-9799-0478a90ae326",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "hk*software\\policies\\extensioninstallwhitelist*"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousComponentObjectModelRegistryModification",
+   "_note": "Suspicious Component Object Model Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d02ebf45-64b8-4824-96b3-d7b9e27ab980",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "hkey_users\\*classes\\inprocserver32",
+    "hkey_users\\*classes\\delegateexecute",
+    "hkey_users\\*classes\\treatas",
+    "*classes\\clsid\\scriptleturl"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousImageFileExecutionOptionsModification",
+   "_note": "Suspicious Image File Execution Options Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections ff5fd85a-e770-4e57-8bae-0d267442eb9f",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "image file execution options\\*.exe\\debugger",
+    "currentversion\\image file execution options\\debugger",
+    "currentversion\\silentprocessexit\\monitorprocess"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousScheduledTaskRegistryModification",
+   "_note": "Suspicious Scheduled Task Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 817af31e-a360-44eb-9019-e694395627d1",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "taskcache\\tasks\\*actions*"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousServiceImagePathValue",
+   "_note": "Suspicious Service ImagePath Value",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections d6bb94ed-3df3-426f-8274-f6c4fb9b864d",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "*controlset*\\services\\imagepath"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousStartupPersistenceviaaWindowsInstaller",
+   "_note": "Suspicious Startup Persistence via a Windows Installer",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 9f7aece1-355c-4e72-a7ea-767d5cccb12d",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\run",
+    "policies\\explorer\\run"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousStringValueWrittentoRegistryRunKey",
+   "_note": "Suspicious String Value Written to Registry Run Key",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 727db78e-e1dd-4bc0-89b0-885cd99e069e",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\run",
+    "policies\\explorer\\run",
+    "contingencyuninstallnxtsforcurrentuser",
+    "zoominfo contact contributor",
+    "bit4id csp store register",
+    "safedivecertmgm",
+    "bomgar_cleanup_",
+    "thinkgear connector"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousSvchostRegistryModification",
+   "_note": "Suspicious Svchost Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 055ce112-f2ad-418b-bce1-5fbe46e703fc",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "print",
+    "azureattestservice"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousWindowsAuthenticationRegistryModification",
+   "_note": "Suspicious Windows Authentication Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 8eb2906a-9878-448d-807a-08fbe27b7d2d",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "control\\lsa\\security packages*",
+    "lsa\\osconfig\\security packages*",
+    "control\\lsa\\notification packages",
+    "control\\lsa\\authentication packages",
+    "services\\ntds\\directoryserviceextpt",
+    "services\\ntds\\lsadbextpt",
+    "currentversion\\winlogon\\notify",
+    "services\\networkprovider\\providerpath"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousWindowsServiceDLLCreation",
+   "_note": "Suspicious Windows Service DLL Creation",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 2c624716-75a1-42d9-bcb8-1defcb9bded9",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "dolphinsvc\\parameters\\servicedll",
+    "servicedll"
+   ]
+  },
+  {
+   "id": "Elastic.UncommonPersistenceviaRegistryModification",
+   "_note": "Uncommon Persistence via Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections f64dd390-f4ea-47d1-ab7f-8fc3263fb478",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "currentversion\\windows\\load",
+    "currentversion\\windows\\run",
+    "currentversion\\winlogon\\shell",
+    "hkey_users\\environment\\userinitmprlogonscript",
+    "currentversion\\winlogon\\userinit",
+    "policies\\system\\shell",
+    "scripts\\logoff\\script",
+    "scripts\\logon\\script"
+   ]
+  },
+  {
+   "id": "Elastic.UntrustedProcessWritingtoCommonlyAbusedPersistenceLocation",
+   "_note": "Untrusted Process Writing to Commonly Abused Persistence Locations",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 392b0c89-1427-4601-8b32-01e8e40600a6",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "windows\\currentversion\\run",
+    "policies\\explorer\\run",
+    "hkey_users\\environment\\userinitmprlogonscript",
+    "currentversion\\windows\\load",
+    "currentversion\\winlogon\\shell"
+   ]
+  },
+  {
+   "id": "Elastic.UnusualStartupShellFolderModification",
+   "_note": "Unusual Startup Shell Folder Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 377aad38-24e0-4dd7-93c2-bd231cb749e3",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "explorer\\user shell folders\\common startup",
+    "explorer\\shell folders\\common startup",
+    "explorer\\user shell folders\\startup",
+    "explorer\\shell folders\\startup"
+   ]
+  },
+  {
+   "id": "Elastic.WindowsServiceConfigurationHjack",
+   "_note": "Windows Service Configuration Hjack",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 4a964318-31be-46de-9bc6-fde362e37c60",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "*controlset*\\services\\imagepath",
+    "services\\parameters\\servicedll"
+   ]
+  },
+  {
+   "id": "Elastic.KernelDriverRegisteredviaNtLoadDriver",
+   "_note": "Kernel Driver Registered via NtLoadDriver",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 5b5fa228-596a-4df2-a0ff-4d98b97e67b3",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "system\\controlset001\\type"
+   ]
+  },
+  {
+   "id": "Elastic.PrivilegeEscalationviaWindirorSystemRootEnvironmentVariabl",
+   "_note": "Privilege Escalation via Windir or SystemRoot Environment Variable",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 18ffee0c-5f40-4dd8-aa9a-28251a308dbc",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "hkey_users\\windir",
+    "hkey_users\\systemroot",
+    "hkey_users\\software"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousImpersonationasTrustedInstaller",
+   "_note": "Suspicious Impersonation as Trusted Installer",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections cc35ee3e-d350-4319-b7f3-ea0d991ce4d9",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "classes\\local settings\\muicache",
+    "policies\\microsoft\\systemcertificates",
+    "software\\microsoft\\systemcertificates"
+   ]
+  },
+  {
+   "id": "Elastic.SuspiciousRegistrySymbolicLink",
+   "_note": "Suspicious Registry Symbolic Link",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 0c5c8b29-9903-4a04-9ca8-20abafc9db41",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "software\\nico mak computing\\symboliclinkvalue",
+    "symboliclinkvalue"
+   ]
+  },
+  {
+   "id": "Elastic.UACBypassAttemptviaMMCDLLSearchOrderHijacking",
+   "_note": "UAC Bypass Attempt via MMC DLL Search Order Hijacking",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 28996098-b9be-4aa8-a1f3-4923c84b2649",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "s-1-5-21*\\environment\\cor_profiler_path",
+    "s-1-12-1-*\\environment\\cor_profiler_path"
+   ]
+  },
+  {
+   "id": "Elastic.UACBypassviaDelegateExecuteRegistryModification",
+   "_note": "UAC Bypass via DelegateExecute Registry Modification",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 25c41954-5d42-4530-b9cb-bdaf9d028ce7",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "open\\command\\delegateexecute",
+    "delegateexecute"
+   ]
+  },
+  {
+   "id": "Elastic.UACBypassviaWSResetExecutionHijack",
+   "_note": "UAC Bypass via WSReset Execution Hijack",
+   "action": "log",
+   "score": 8,
+   "severity": 20,
+   "_source": "Elastic protections 11c67af9-9599-4800-9e84-bd38f2a51581",
+   "kinds": [
+    "registryset",
+    "registrydelete"
+   ],
+   "contains": [
+    "open\\command\\delegateexecute"
+   ]
+  }
+ ]
+}

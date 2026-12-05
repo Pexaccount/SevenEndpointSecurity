@@ -1,3 +1,4 @@
+import atexit
 import os, sys, threading, time, json, subprocess, hashlib
 import shutil, zipfile, traceback, re, math, fnmatch, io, queue, struct, zlib
 import logging
@@ -49,7 +50,7 @@ def _record_dropped_file(pid, filepath):
         if len(_g_dropped_files) > 600:
             _g_dropped_files.clear()
 
-# 拦截记录 Type 中文 -> 英文(控制台 Interceptions 页显示英文)
+# 拦截记录 Type 中文键 -> 英文显示(用户要求 11-25: 控制台全英文, 托盘除外; 键为内部中文标识不动)
 _INT_TYPE_EN = {
     'EDR行为拦截': 'EDR Behavior Intercept',
     'EDR行为评分拦截': 'EDR Score Intercept',
@@ -60,6 +61,8 @@ _INT_TYPE_EN = {
     '主防-危险命令': 'Dangerous Command',
     '主防-进程镂空': 'Process Hollowing',
     '主防-注册表回滚': 'Registry Revert',
+    '主防-Agent': 'Agent Intercept',
+    '主防-侧载链': 'Sideload Chain Intercept',
     '命令拦截': 'Command Intercept',
     '威胁标签循环击杀': 'Threat-Tag Loop Kill',
     '攻击链回滚': 'Chain Rollback',
@@ -75,9 +78,12 @@ _INT_TYPE_EN = {
     '文件防护': 'File Protection',
     '文件防护(勒索)': 'Ransomware Protection',
     '端点二次研判拦截': 'Endpoint Secondary Intercept',
-    '进程拦截(看门狗)': 'Process Intercept (Watchdog)',
+    '进程拦截(Watcher)': 'Process Intercept (Watchdog)',
     '进程拦截(重复启动)': 'Process Intercept (Repeat)',
     '遥测拦截(端点规则)': 'Telemetry Rule Intercept',
+    '实时扫描拦截': 'Realtime Scan Intercept',
+    '实时扫描放行': 'Realtime Scan Released',
+    '策略自动修复': 'Policy Auto Repair',
 }
 
 def _record_interception(record_type, name, path, threat_type='', confidence=0, engine='', action='terminated', extra=''):
@@ -103,13 +109,31 @@ def _record_interception(record_type, name, path, threat_type='', confidence=0, 
     # 后续紧随的 _notify 同名同路径 10s 内去重, 不会出现双份。
     try:
         if rec.get('threat_type'):
-            _nt = 'Threat Quarantined' if 'quarant' in str(rec.get('action', '')).lower() else 'Threat Blocked'
-            _body = ' · '.join(x for x in (str(rec.get('threat_type') or ''), str(rec.get('extra') or '')[:120]) if x)
+            # 威胁通知统一格式(用户要求 11-25): 标题 Threat Alert, 正文 Threat Alert <名称.扩展名>
+            # action 透传(2026-12-01): WebUI 凭 action=quarantined 在详情弹窗显示 Open Quarantine 按钮
+            _nm = str(rec.get('name') or '') or os.path.basename(str(rec.get('path') or '')) or 'Unknown.exe'
             with _g_notifications_lock:
                 _g_notifications.appendleft({
-                    'time': rec['time_str'], 'title': _nt, 'body': _body or str(rec.get('path') or ''),
+                    'time': rec['time_str'], 'title': 'Threat Alert',
+                    'body': 'Threat Alert {}'.format(_nm),
                     'pid': 0, 'name': rec.get('name', ''), 'path': rec.get('path', ''),
-                    '_ts': rec['time']})
+                    '_ts': rec['time'], 'action': rec.get('action', '')})
+    except Exception:
+        pass
+    # 统一事件流镜像(2026-12-01): 主防拦截/放行全部进事件流 —— 放行就是放行, 拦截就是拦截,
+    # 主页事件流必须像正常 EDR 事件流(用户要求)。
+    try:
+        _act = str(rec.get('action', '') or '')
+        _blk = _act in ('terminated', 'blocked', 'quarantined')
+        _detail = ' · '.join(x for x in (
+            str(rec.get('threat_type') or ''),
+            str(rec.get('name') or ''),
+            str(rec.get('path') or ''),
+            str(rec.get('extra') or '')) if x)
+        _record_agent_event(rec.get('type') or 'Guard Event', _detail,
+                            score=int(rec.get('confidence') or 0),
+                            blocked=_blk, module=rec.get('path', ''),
+                            source='guard', action=_act or 'reported')
     except Exception:
         pass
     return rec
@@ -267,6 +291,8 @@ def _is_own_chain_pid(pid):
                 return False
             if cur == me:
                 return True
+            if cur == _g_ui_reg['pid'] and cur > 0:
+                return True   # 已注册的可选 UI 模块进程(UIMain 及其 WebView2 子进程)永不计分
             seen.add(cur)
             with _g_behavior_lock:
                 node = _g_behavior_tree.get(cur)
@@ -477,7 +503,9 @@ def _ioa_evaluate(pid, name, path):
                 _log("[IOA] 命中 {} @ {}({})".format(rule_name, name or '?', root))
                 _edr_log("IOA-HIT {} pid={} rule=({})".format(name or '?', root, rule_name))
                 _edr_add_event(root, name or 'Unknown.exe', path or '', 'ioa', pts,
-                               '{} (multi-signal correlation)'.format(rule_name))
+                               '{} (multi-signal correlation) | behavior: {} | detail: {}'.format(
+                                   rule_name, str(m.get('behavior') or '')[:80],
+                                   str(m.get('detail') or '')[:120]))
     except Exception:
         pass
 
@@ -878,7 +906,7 @@ def _hollow_enforce(tpid, tpath, rec, diffs):
                        'Process hollowing evidence: {}'.format(det[:150]))
         _edr_report_chain(wpid or tpid, wname or 'Unknown.exe', wpath or tpath,
                           [('Hollowing evidence: {}'.format(det), 30)], action='blocked')
-        _notify('Threat Blocked', 'Process Hollowing blocked: {}'.format(
+        _notify('Threat Alert', 'Threat Alert {}'.format(
                     wname or os.path.basename(tpath)),
                 pid=wpid or tpid, name=wname or os.path.basename(tpath), path=wpath or tpath)
     except Exception:
@@ -1046,11 +1074,8 @@ def _abd_note_processexec(parent, pid, ppid, name, image_path):
                                  qdest or 'locked'))
         _edr_log("ABD-HIT INFECT pid={} root={} file={} killed={} quarantined={}".format(
             pid, root, image_path, killed, qdest))
-        _notify("Threat Quarantined",
-                "Infected PE {}: rewritten by {}{}, infection source {}".format(
-                    os.path.basename(image_path), w.get('writer') or '?',
-                    ' | chain killed' if killed else '',
-                    'quarantined: ' + os.path.basename(qdest) if qdest else 'locked (reboot needed)'),
+        _notify("Threat Alert",
+                "Threat Alert {}".format(os.path.basename(image_path)),
                 pid=int(pid or 0), name=name or '', path=image_path)
         with _g_abd_lock:
             _g_abd_pe_writes.pop(pn, None)
@@ -1080,6 +1105,8 @@ def _edr_get_chain_events(pid, name, path, extra_events=None):
     if extra_events:
         for ev in extra_events:
             try:
+                if isinstance(ev, (int, float, str)):      # 防御: 裸数字/字符串不成元组, 不当事件
+                    continue
                 if len(ev) == 3:
                     d, et, pt = ev
                 else:
@@ -1115,13 +1142,34 @@ def _edr_get_chain_events(pid, name, path, extra_events=None):
     return rows
 
 def _edr_report_chain(pid, name, path, events, action='blocked'):
-    """把攻击链生成 HTML 溯源报告: 进程树 + 全事件 timeline + SVG 思维导图, 写入 Line/ 目录。"""
+    """把攻击链生成 HTML 溯源报告: 进程树 + 全事件 timeline + SVG 拓扑图, 写入 Line/ 目录。"""
+    global _g_last_chain_html
+    # 去重写: 同一条攻击链(root pid)10 秒内只生成一份; 多个处置路径同时调用时会带来
+    # 5 份内容几乎一样的报告(用户反馈), 后续调用直接复用已生成的那份。
+    try:
+        _rk = _edr_root_pid(int(pid or 0)) or int(pid or 0)
+        import time as _tm
+        with _g_report_dedup_lock:
+            _prev = _g_report_dedup.get(_rk)
+            if _prev and _tm.monotonic() - _prev[0] < 10.0 and os.path.isfile(_prev[1]):
+                _g_last_chain_html = _prev[1]
+                return _prev[1]
+    except Exception:
+        pass
     try:
         os.makedirs(LINE_REPORT_DIR, exist_ok=True)
         rows = _edr_get_chain_events(pid, name, path, events)
         with _g_edr_scores_lock:
             lrec = _g_edr_scores.get(int(pid or 0)) or {}
             score = lrec.get('score', 0)
+            # 分数归链主: 报告没显示的处置分要取根账本, 否则 header 显示 0/70
+            try:
+                _rootp = _edr_root_pid(int(pid or 0)) or int(pid or 0)
+                _rscore = int((_g_edr_scores.get(int(_rootp)) or {}).get('score', 0) or 0)
+                if _rscore > int(score or 0):
+                    score = _rscore
+            except Exception:
+                pass
         # ---------- 节点收集: 父链 / 本进程 / 子进程 ----------
         parents = []   # [(pid, name, path, alive)] 根->父
         children = []
@@ -1169,36 +1217,16 @@ def _edr_report_chain(pid, name, path, events, action='blocked'):
             dropped = dropped[:60]
         except Exception:
             pass
-        # ---------- 思维导图(纯SVG+绝对定位div) ----------
-        W, H = 1080, 620
-        cx, cy = 540, 300
-        mm_nodes = []   # (x, y, title, sub, cls, direction)
-        mm_edges = []   # (x1,y1,x2,y2,cls)
-        # 父链在左, 纵向排布
-        py = cy - (len(parents) - 1) * 42 if parents else cy
-        for i, (p, n, pp, al) in enumerate(parents):
-            mm_nodes.append((110, py + i * 84, n, 'PID:{} {}'.format(p, 'alive' if al else 'exited'),
-                             'proc ' + ('alive' if al else 'exited'), 'parent'))
-            if i > 0:
-                mm_edges.append((110, py + (i - 1) * 84 + 18, 110, py + i * 84 - 18, 'tree'))
-        # 本进程居中
-        mm_nodes.append((cx, cy, name or 'Unknown.exe',
-                         'PID:{} SCORE:{}'.format(int(pid or 0), score), 'proc main dead' if node and not node.get('alive') else 'proc main', 'main'))
-        if parents:
-            _last_parent_bottom = py + (len(parents) - 1) * 84 + 18  # 最后一个父节点底部
-            mm_edges.append((200, _last_parent_bottom, cx - 90, cy - 18, 'tree'))
-        # 子进程在右
-        cy0 = cy - (len(children) - 1) * 42 if children else cy
-        for i, (p, n, pp, al) in enumerate(children):
-            mm_nodes.append((960, cy0 + i * 84, n, 'PID:{} {}'.format(p, 'alive' if al else 'exited'),
-                             'proc ' + ('alive' if al else 'exited'), 'child'))
-            mm_edges.append((cx + 90, cy + 18, 960 - 90, cy0 + i * 84 - 18, 'tree'))
-        # 操作节点围绕中心扇形分布(按类别聚合, 每类取最新代表事件)
-        op_by_type = {}
-        for ts, et, det, pt in rows:
-            if et in ('chain',):
-                continue
-            op_by_type.setdefault(et, []).append((ts, det, pt))
+        # ---------- 威胁链布局: 进程树(从根) + 每事件独立操作块(File/Reg/Network/Behavior) ----------
+        def _sev(pt):
+            return 'high' if int(pt or 0) >= 10 else ('med' if int(pt or 0) >= 5 else ('low' if int(pt or 0) > 0 else 'none'))
+        sev_color = {'high': '#c62828', 'med': '#ef6c00', 'low': '#2e7d32', 'none': '#78909c',
+                     'proc': '#1565c0', 'main': '#0d47a1', 'tree': '#37474f'}
+
+        def _node_json(x, y, title, sub, sev, pts, tip, kind):
+            return ("{x:%d,y:%d,t:%s,s:%s,sev:'%s',pts:%d,tip:%s,kind:'%s'}" % (
+                int(x), int(y), json.dumps(title, ensure_ascii=False), json.dumps(sub, ensure_ascii=False),
+                sev, int(pts or 0), json.dumps(tip, ensure_ascii=False), kind))
         etype_label = {'file_op': 'File Op', 'filecreate': 'File Create', 'filewrite': 'File Write',
                        'filedelete': 'File Delete', 'filemodify': 'File Modify', 'filedrop': 'File Drop',
                        'registryset': 'Registry Set', 'registrydelete': 'Registry Del',
@@ -1210,117 +1238,362 @@ def _edr_report_chain(pid, name, path, events, action='blocked'):
                        'netconnect': 'Net Connect', 'imageload': 'Image Load',
                        'driver_drop': 'Driver Drop', 'dll_drop': 'DLL Drop', 'violation': 'Violation',
                        'ransom_op': 'Ransom Op', 'processexit': 'Process Exit',
-                       'mal_drop': 'Malicious Drop', 'persistence': 'Persistence',
-                       'privilege': 'Privilege Abuse', 'task_sched': 'Task Scheduler',
-                       'registry_sensitive': 'Registry Sensitive', 'uac_bypass': 'UAC Bypass',
-                       'av_tamper': 'AV Tamper', 'cred_dump': 'Credential Dump',
-                       'lsass_access': 'LSASS Access', 'c2': 'C2 Connect',
-                       'intercept': 'Interception', 'ioa': 'IOA Correlation'}
-        import math as _math
-        op_types = [et for et in op_by_type if op_by_type[et]]
-        n_ops = min(len(op_types), 10)
-        if n_ops:
-            ang0, ang1 = 150, 390  # 度: 从左下扫过顶部到右下(避开左右树)
-            for i, et in enumerate(op_types[:10]):
-                best = op_by_type[et][-1]
-                ang = _math.radians(ang0 + (ang1 - ang0) * (i / max(1, n_ops - 1)) if n_ops > 1 else _math.radians(270))
-                if n_ops == 1:
-                    ang = _math.radians(270)
-                r = 230
-                ox, oy = cx + r * _math.cos(ang), cy - r * _math.sin(ang)
-                ox = max(90, min(W - 90, ox))
-                oy = max(70, min(H - 70, oy))
-                pt = best[2]
-                cls = 'op low' if pt <= 0 else ('op med' if pt < 10 else 'op high')
-                mm_nodes.append((ox, oy, etype_label.get(et, et.title()),
-                                 '{} pts | {}'.format(pt, (best[1] or '')[:70]), cls, 'op'))
-                mm_edges.append((cx, cy, ox, oy, 'op' + (' high' if pt >= 10 else ' med' if pt >= 5 else '')))
-        # ---------- 拼 HTML(白底横向思维导图: 竖色条=严重度, 右侧分数, 悬停=时间+加分, 贝塞尔弧线, 拖拽+滚轮缩放, 右上角详情菜单) ----------
-        _sev = lambda pt: 'high' if pt >= 10 else ('med' if pt >= 5 else ('low' if pt > 0 else 'none'))
-        sev_color = {'high': '#c62828', 'med': '#ef6c00', 'low': '#2e7d32', 'none': '#78909c', 'proc': '#1565c0', 'main': '#0d47a1', 'tree': '#37474f'}
-        def _node_json(x, y, title, sub, sev, pts, tip, kind):
-            return ("{x:%d,y:%d,t:%s,s:%s,sev:'%s',pts:%d,tip:%s,kind:'%s'}" % (
-                int(x), int(y), json.dumps(title, ensure_ascii=False), json.dumps(sub, ensure_ascii=False),
-                sev, int(pts or 0), json.dumps(tip, ensure_ascii=False), kind))
-        # ---- 布局: 父链(左列) -> 主进程(中心) -> 子进程+操作节点(右侧时间序网格, 从左往右) ----
-        W, H = 2050, 980
-        mx, my = 430, 470          # 主进程中心
-        nodes = []                 # dict 列表
-        edges = []                 # (x1,y1,x2,y2,color,dash)
-        parents = parents[:6]
-        children = children[:8]
-        py0 = my - (len(parents) - 1) * 150 if parents else my
-        for i, (p, n, pp, al) in enumerate(parents):
-            nodes.append(dict(x=120, y=py0 + i * 150, t=n, s='PID:{} {}'.format(p, 'alive' if al else 'exited'),
-                              sev='proc', pts=0, kind='proc',
-                              tip='{} (PID {}) | {}'.format(n, p, pp or ''), parent_pid=p))
-            if i > 0:
-                edges.append((120, py0 + i * 150 - 55, 120, py0 + (i - 1) * 150 + 55, sev_color['tree'], False))
-        nodes.append(dict(x=mx, y=my, t=name or 'Unknown.exe', s='PID:{} | SCORE {}'.format(int(pid or 0), score),
-                          sev='main', pts=score, kind='main',
-                          tip='{} (PID {}) | {} | score {}/{}'.format(name or 'Unknown.exe', pid, path or '', score, EDR_SCORE_THRESHOLD)))
-        if parents:
-            edges.append((120, py0 + (len(parents) - 1) * 150, mx - 110, my, sev_color['tree'], False))
-        # 操作节点: 全部事件类型(含注册表/进程/文件/注入/网络/持久化/拦截动作), 按类别取代表事件
-        op_by_type = {}
-        for ts, et, det, pt in rows:
-            op_by_type.setdefault(et, []).append((ts, det, pt))
-        op_types = [et for et in op_by_type if op_by_type[et]][:16]
-        per_col = 4
-        n_ops = len(op_types)
-        for i, et in enumerate(op_types):
-            col, row = i // per_col, i % per_col
-            ox = 880 + col * 330
-            oy = 170 + row * 195 + (40 if (n_ops > per_col and col % 2 == 1) else 0)
-            evs = op_by_type[et]
-            best = evs[-1]
-            pt = int(best[2] or 0)
-            sev = 'tree' if et in ('chain', 'intercept') else _sev(pt)
-            label = etype_label.get(et, et.title())
-            tip = '{} | +{} pts | {} 条事件'.format(
-                time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(best[0])) if best[0] else '-', pt, len(evs))
-            nodes.append(dict(x=ox, y=oy, t=label, s=(best[1] or '')[:64], sev=sev, pts=pt, kind='op',
-                              tip=tip, detail_ev=[(time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(ts)) if ts else '-',
-                                                   (d or '')[:200], int(p or 0)) for ts, d, p in evs[-8:]]))
-            edges.append((mx + 110, my, ox - 120, oy, sev_color.get(sev, '#78909c'), pt < 5))
-        # 释放物入图: 挂主进程右侧一列(Dropped Files 不再只躺在下方列表)
-        _drop_list = dropped[:6]
-        _dy0 = my - (len(_drop_list) - 1) * 150 if _drop_list else my
-        for i, fp in enumerate(_drop_list):
-            nodes.append(dict(x=760, y=_dy0 + i * 150, t='File Drop', s=os.path.basename(fp)[:40],
-                              sev='med', pts=5, kind='op',
-                              tip=time.strftime('%Y-%m-%d %H:%M:%S') + ' | dropped: ' + fp,
-                              detail_ev=[(time.strftime('%Y-%m-%d %H:%M:%S'), fp, 0)]))
-            edges.append((mx + 110, my, 760 - 120, _dy0 + i * 150, '#ef6c00', True))
-        # ---- 处决节点(闭环): 最右侧, 所有操作/子进程/释放物汇聚 -> 最终采取的行动 + 处决分数 ----
-        ex_x, ex_y = 1800, my
-        nodes.append(dict(x=ex_x, y=ex_y, t='Executed', s='Action: {} | {}'.format(action, os.path.basename(name or '')),
-                          sev='high' if score >= 60 else 'med', pts=score, kind='exec',
-                          tip='{} | Execution score {} | action: {}'.format(
-                              time.strftime('%Y-%m-%d %H:%M:%S'), score, action)))
+                       'mal_drop': 'Malicious Drop', 'av_tamper': 'AV Tamper',
+                       'cred_dump': 'Credential Dump', 'intercept': 'Interception', 'ioa': 'IOA Correlation'}
+        # 拓扑: root = _edr_root_pid; 画 root 的整棵链树(祖先链已到顶), 一个进程只画一次
+        try:
+            _chain_root = _edr_root_pid(int(pid or 0)) or int(pid or 0)
+        except Exception:
+            _chain_root = int(pid or 0)
+        nodes_tree = {}
+        tree_pids = []
+        try:
+            with _g_behavior_lock:
+                seen_t = {_chain_root}
+                _q = [_chain_root]
+                while _q and len(tree_pids) < 24:
+                    _p0 = _q.pop(0)
+                    _nd = _g_behavior_tree.get(_p0)
+                    if not _nd:
+                        continue
+                    tree_pids.append(_p0)
+                    nodes_tree[_p0] = dict(_nd)
+                    for _c in (_nd.get('children') or [])[:20]:
+                        if _c not in seen_t and _c in _g_behavior_tree:
+                            seen_t.add(_c)
+                            _q.append(_c)
+        except Exception:
+            pass
+        if not tree_pids:
+            tree_pids = [int(pid or 0)]
+
+        _FILE_K = ('file_op', 'filecreate', 'filewrite', 'filedelete', 'filemodify',
+                   'filedrop', 'driver_drop', 'dll_drop', 'mal_drop')
+        _REG_K = ('registryset', 'registrydelete', 'registry_sensitive', 'persistence')
+        _NET_K = ('c2', 'dnsquery', 'netconnect')
+
+        def _opkind(et):
+            l = (et or '').lower()
+            if l in _FILE_K:
+                return 'File'
+            if l in _REG_K:
+                return 'Reg'
+            if l in _NET_K:
+                return 'Network'
+            return 'Behavior'
+
+        def _ops_of(p0):
+            try:
+                with _g_edr_scores_lock:
+                    rec = _g_edr_scores.get(int(p0)) or {}
+                    evs = list((rec.get('events') or [])[-200:])
+            except Exception:
+                evs = []
+            evs.sort(key=lambda r: (r[0] or 0))
+            return evs
+
+        nodes = []
+        edges = []
+        used = set()
+
+        def _place(x, y):
+            k = (int(x) // 40, int(y) // 60)
+            while k in used:
+                y += 60
+                k = (int(x) // 40, int(y) // 60)
+            used.add(k)
+            return y
+
+        layout_bottom = [0.0]
+
+        def _layout_branch(p0, depth, ytop):
+            """递归: 进程节点 + 它的操作块 + 子进程分支。返回子树底部 y。"""
+            nd = nodes_tree.get(p0) or {}
+            nm = nd.get('name') or 'proc'
+            pp = nd.get('path') or ''
+            al = nd.get('alive')
+            try:
+                with _g_edr_scores_lock:
+                    sc = int((_g_edr_scores.get(int(p0)) or {}).get('score', 0) or 0)
+            except Exception:
+                sc = 0
+            x = 170 + depth * 330
+            y = _place(x, ytop)
+            nodes.append(dict(x=x, y=y, t=(nm or 'proc')[:34],
+                              s='PID:{} {} | SCORE {}'.format(p0, 'alive' if al else 'exited', sc),
+                              sev='proc', pts=sc, kind='proc', parent_pid=p0,
+                              tip='{} (PID {}) | {} | subtree score {}'.format(
+                                  nm, p0, pp or '', sc)))
+            if depth > 0:
+                nodes[-1]['link_parent'] = True
+            # 操作块: 每事件一块, 直接挂在本进程下方
+            ops = _ops_of(p0)[:12]
+            oy = y + 46
+            last_op_x = x
+            for ts, et, det, pt in ops:
+                kind = _opkind(et)
+                ox = x + 230
+                oy = _place(ox, oy)
+                det2 = (det or '').replace('[{}({})] '.format(nm, p0), '')
+                sev = _sev(int(pt or 0))
+                tstr = time.strftime('%m-%d %H:%M:%S', time.localtime(ts)) if ts else '-'
+                nodes.append(dict(x=ox, y=oy, t=kind[:20], s=(det2 or '')[:58] + ' | ' + tstr,
+                                  sev=sev, pts=int(pt or 0), kind='op',
+                                  tip='{} | Behavior: {} | +{} pts | {}'.format(
+                                      tstr, et, int(pt or 0), (det2 or '')[:200]),
+                                  detail_ev=[(tstr, (det2 or '')[:200], int(pt or 0))],
+                                  link_op_of=p0))
+                edges.append((x + 105, y, ox - 105, oy, sev_color.get(sev, '#78909c'), int(pt or 0) < 5))
+                oy += 92
+            bottom = max(oy, ytop + 120)
+            # 子进程分支
+            kids = [c for c in ((nd.get('children') or [])[:20]) if c in nodes_tree]
+            kx_top = bottom
+            for c in kids:
+                kx_top = _layout_branch(c, depth + 1, kx_top)
+                edges.append((x + 105, y + 14, 170 + (depth + 1) * 330 - 105,
+                              _branch_top.get(c, y + 60), sev_color['tree'], False))
+            layout_bottom[0] = max(layout_bottom[0], kx_top, bottom)
+            _branch_top[p0] = y
+            return max(bottom, kx_top)
+
+        _branch_top = {}
+        sev_color = {'high': '#c62828', 'med': '#ef6c00', 'low': '#2e7d32', 'none': '#78909c',
+                     'proc': '#1565c0', 'main': '#0d47a1', 'tree': '#37474f'}
+        root_bottom = _layout_branch(_chain_root, 0, 60)
+        # 目标进程必须入图(root 子树之外时补挂)
+        tgt = int(pid or 0)
+        if tgt not in nodes_tree and tgt > 0:
+            with _g_behavior_lock:
+                nd = _g_behavior_tree.get(tgt)
+            if nd:
+                nodes_tree[tgt] = dict(nd)
+                _pp = nd.get('ppid') or _chain_root
+                _px, _py, _pb = _layout_branch(tgt, 1, root_bottom)
+                edges.append((170 - 105 + 105, _branch_top.get(_pp, root_bottom) + 14,
+                              170 + 330 - 105, _branch_top.get(tgt, root_bottom) + 14,
+                              sev_color['tree'], False))
+
+        # Executed 处决节点(闭环): 最右
+        ex_x, ex_y = 1700, max(420, layout_bottom[0] * 0.5)
+        nodes.append(dict(x=ex_x, y=ex_y, t='Executed', s='Action: {} | {}'.format(
+            action, os.path.basename(name or '')), sev='high' if score >= 60 else 'med',
+            pts=score, kind='exec',
+            tip='{} | execution score {} | action: {}'.format(
+                time.strftime('%Y-%m-%d %H:%M:%S'), score, action)))
         for n in nodes:
-            if n['kind'] not in ('exec', 'main', 'proc') or (n['kind'] == 'proc' and n['x'] > 700):
-                if n['x'] >= 760:
-                    edges.append((n['x'] + 110, n['y'], ex_x - 110, ex_y, '#b71c1c', False))
-        # 闭环: 处决节点 -> 主进程 回连虚线(链闭环)
-        edges.append((ex_x - 110, ex_y, mx + 110, my, '#b71c1c', True))
-        # 子进程并入最右前位列(若有空位)
-        used_cells = {(n['x'], n['y']) for n in nodes if n['kind'] == 'op'}
-        for p, n, pp, al in children:
-            for col in range(3, -1, -1):
-                placed = False
-                for row in range(per_col):
-                    ox, oy = 880 + col * 330, 170 + row * 195
-                    if (ox, oy) not in used_cells:
-                        nodes.append(dict(x=ox, y=oy, t=n, s='PID:{} {}'.format(p, 'alive' if al else 'exited'),
-                                          sev='proc', pts=0, kind='proc', tip='{} (PID {}) | {}'.format(n, p, pp or '')))
-                        edges.append((mx + 110, my, ox - 120, oy, sev_color['tree'], False))
-                        used_cells.add((ox, oy))
-                        placed = True
-                        break
-                if placed:
-                    break
-        nodes_js = ','.join(_node_json(n['x'], n['y'], n['t'], n['s'], n['sev'], n['pts'], n['tip'], n['kind']) for n in nodes)
+            if n['kind'] in ('op',):
+                edges.append((n['x'] + 105, n['y'], ex_x - 105, ex_y, '#b71c1c', False))
+        edges.append((ex_x - 105, ex_y, 170 + 105, max(60, root_bottom * 0.4), '#b71c1c', True))
+
+        # ---------- EDR 行为链拓扑: 进程节点层层展开 -> 汇聚右侧"已终止"; 操作对象在节点下小字 ----------
+        _chain_root2 = _chain_root
+
+        def _ops_of2(p0):
+            try:
+                with _g_edr_scores_lock:
+                    rec = _g_edr_scores.get(int(p0) or 0) or {}
+                    evs = list((rec.get('events') or [])[-200:])
+            except Exception:
+                evs = []
+            # 分数/事件都归到链主账本: 根节点的事件按 detail 里 [子进程(PID)] 标记归属还原
+            try:
+                with _g_edr_scores_lock:
+                    root_rec = _g_edr_scores.get(int(_chain_root2) or 0) or {}
+                    root_evs = list((root_rec.get('events') or [])[-200:])
+                tag = '[{}({})]'.format(nodes_tree.get(int(p0), {}).get('name') or '', p0)
+                for ts, et, det, pt in root_evs:
+                    dd = str(det or '')
+                    if (tag in dd or 'PID:{}'.format(p0) in dd) and (ts, et, det, pt) not in evs:
+                        evs.append((ts, et, det, pt))
+            except Exception:
+                pass
+            evs = [e for e in evs if isinstance(e, (tuple, list)) and len(e) >= 4]
+            evs.sort(key=lambda r: (r[0] or 0))
+            return evs
+
+        import re as _re
+
+        def _esc_t(t):
+            return (str(t).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;'))
+
+        def _op_object(et, det, p0):
+            """提取具体操作对象(命令行/文件/注册表/网络); 规则名仅作后备。"""
+            d = (det or '').strip()
+            m = _re.search(r'cmd:\s*(.+)$', d, _re.I)     # SevenAgent 命中的完整命令行
+            if m:
+                return m.group(1).strip()[:64]
+            m = _re.search(r'behavior:\s*([^|]+)', d, _re.I)
+            if m and m.group(1).strip():
+                return m.group(1).strip()[:64]
+            m = _re.search(r'[A-Za-z]:\\[^\s"\']{3,}', d)
+            if m:
+                return m.group(0).rstrip(' .,;')[:64]
+            m = _re.search(r'(HK(?:CU|LM|CR|U)\\|HKEY_[A-Z_]+\\)[^\s"\']{0,80}', d, _re.I)
+            if m:
+                return m.group(0)[:64]
+            m = _re.search(r'(?:(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?|https?://[^\s]+)', d)
+            if m:
+                return m.group(0)[:64]
+            try:
+                with _g_dropped_files_lock:
+                    _df = sorted((_g_dropped_files.get(int(p0) or 0) or {}).keys())
+                if _df:
+                    return _df[0][:64]
+            except Exception:
+                pass
+            return d[:64]
+
+        NODE_W, NODE_H = 260, 64
+        COL_X, ROW_Y = 330, 118
+        _svg_nodes = []      # (x, y, w, h, kind, name, sub, pct, refkey)
+        _svg_edges = []      # (x1, y1, x2, y2, color, dash)
+        _detail_map2 = {}
+        _pos = {}            # pid -> (x, y)
+
+        def _pct_of(p0):
+            try:
+                with _g_edr_scores_lock:
+                    _sc = int((_g_edr_scores.get(int(p0) or 0) or {}).get("score", 0) or 0)
+            except Exception:
+                _sc = 0
+            # 分数归主程序根节点: 子进程/维权操作都算在链主账本, 用链总分显示
+            if int(p0) == int(_chain_root2) and _sc < int(score or 0):
+                _sc = int(score or 0)
+            return max(1, min(100, int(round(_sc * 100.0 / max(1, EDR_SCORE_THRESHOLD))))), _sc
+
+        def _key_obj(p0):
+            """该进程最值得展示的具体操作对象(文件/注册表/网络), 没有就空。"""
+            for ts, et, det, pt in reversed(_ops_of2(p0)[:12]):
+                try:
+                    o = _op_object(et, det, p0)
+                except Exception:
+                    o = ""
+                if o and ("Behavior:" not in o):
+                    return (et + ": " + o)[:40]
+            return ""
+
+        # BFS 分层: root 在左, 每层一列
+        _levels = [[_chain_root2]]
+        _seen = {_chain_root2}
+        for _dep in range(5):
+            _nxt = []
+            for p in _levels[-1]:
+                nd = nodes_tree.get(p) or {}
+                for c in (nd.get("children") or [])[:20]:
+                    if c in nodes_tree and c not in _seen:
+                        _seen.add(c)
+                        _nxt.append(c)
+            if not _nxt:
+                break
+            _levels.append(_nxt)
+
+        for dep, level in enumerate(_levels):
+            for ri, p in enumerate(level):
+                nd = nodes_tree.get(p) or {}
+                nm = (nd.get("name") or "proc")[:26]
+                pct, sc = _pct_of(p)
+                x = 40 + dep * COL_X
+                y = 40 + ri * ROW_Y
+                _pos[p] = (x, y)
+                # 风险色: 高危红 / 中危橙 / 低危蓝
+                fill = "#fdecea" if pct >= 60 else ("#fff3e0" if pct >= 30 else "#e8f1fd")
+                stroke = "#c62828" if pct >= 60 else ("#ef6c00" if pct >= 30 else "#1565c0")
+                # 副标题: PID + 风险% + 该进程具体干了什么; 按框宽截断(SVG text 不自动换行)
+                _what = _key_obj(p)
+                _sub = "PID:{}  {}%".format(p, pct)
+                if _what:
+                    _sub += " | " + _what
+                _sub = _sub[:32]
+                _svg_nodes.append((x, y, NODE_W, NODE_H, "proc", nm[:20],
+                                   _sub, pct, "proc:" + str(p)))
+                _detail_map2["proc:" + str(p)] = []
+                for ts, et, det, pt in _ops_of2(p)[:8]:
+                    _obj = _op_object(et, det, p)
+                    _detail_map2["proc:" + str(p)].append([
+                        time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts)) if ts else "-",
+                        "Behavior:" + et + " | " + (_obj or "-"), int(pt or 0)])
+                if not _detail_map2["proc:" + str(p)]:
+                    _detail_map2["proc:" + str(p)] = [[time.strftime("%Y-%m-%d %H:%M:%S"),
+                                                       nd.get("path") or "(no path)", sc]]
+
+        # 父 -> 子连线
+        for dep in range(1, len(_levels)):
+            for c in _levels[dep]:
+                nd = nodes_tree.get(c) or {}
+                pp = nd.get("ppid")
+                if pp in _pos and c in _pos:
+                    x1, y1 = _pos[pp]
+                    x2, y2 = _pos[c]
+                    col = "#c62828" if _pct_of(c)[0] >= 60 else ("#ef6c00" if _pct_of(c)[0] >= 30 else "#90a4ae")
+                    _svg_edges.append((x1 + NODE_W, y1 + NODE_H // 2, x2, y2 + NODE_H // 2, col, False))
+
+        # 右侧终止节点: 所有进程汇聚
+        _maxx = max([n[0] + n[2] for n in _svg_nodes] + [NODE_W])
+        _maxy = max([n[1] + n[3] for n in _svg_nodes] + [NODE_H])
+        ex_x, ex_y = _maxx + 130, max(20, (_maxy - NODE_H) // 2)
+        _svg_nodes.append((ex_x, ex_y, NODE_W, NODE_H, "exec",
+                           "进程已终止" if "termin" in str(action) else "进程已处置",
+                           "Action: " + str(action), 0, "exec"))
+        _detail_map2["exec"] = [[time.strftime("%Y-%m-%d %H:%M:%S"), "action: " + str(action), score]]
+        _leaf_x = max([n[0] for n in _svg_nodes if n[4] == 'proc'] + [0])
+        for n in _svg_nodes:
+            if n[4] == "proc" and n[0] == _leaf_x:   # 仅最右列(叶子)汇聚, 避免所有线穿过全图
+                _svg_edges.append((n[0] + NODE_W, n[1] + NODE_H // 2, ex_x, ex_y + NODE_H // 2,
+                                   "#ef9a9a", True))
+
+        W = ex_x + NODE_W + 190
+        H = max(_maxy + 40, 260)
+
+        # 说明框 + 图例(SVG)
+        _root_nm = (nodes_tree.get(_chain_root2) or {}).get("name") or "Unknown.exe"
+        _note = (_root_nm[:24] + " 行为链拓扑")
+        _desc = ("EDR 防护已检测到威胁行为，该进程已被驱动终止。" if "termin" in str(action)
+                 else "EDR 防护已检测到威胁行为，该进程已被处置。")
+        _legend = [("高危行为", "#c62828"), ("中危行为", "#ef6c00"),
+                   ("低危", "#1565c0"), ("文件", "#546e7a"),
+                   ("启动", "#7b1fa2"), ("终止", "#b71c1c")]
+        _lx = W - 165
+        _legend_html = ("<div id='legend'><h3>图例</h3>" +
+                        ''.join("<div class='li'><span style='color:" + c + "'>&#9679;</span> " + t + "</div>"
+                                for t, c in _legend) + "</div>")
+        _note_html = ("<div id='notebox'><b>" + _html_esc(_note) + "</b><br>" + _html_esc(_desc) + "</div>")
+
+        def _sev_fill2(kind, pct):
+            if kind == "exec":
+                return "#fdecea", "#b71c1c", "#b71c1c"
+            return (("#fdecea", "#c62828", "#b71c1c") if pct >= 60 else
+                    (("#fff3e0", "#ef6c00", "#e65100") if pct >= 30 else
+                     ("#e8f1fd", "#1565c0", "#0d47a1")))
+
+        svg_parts = []
+        for (x, y, w, h, kind, title, sub, pct, refkey) in _svg_nodes:
+            fill, stroke, tcol = _sev_fill2(kind, pct)
+            svg_parts.append(
+                "<g class='nd' data-key='" + _esc_t(refkey) + "' data-tipkey='" + _esc_t(refkey) + "'>"
+                "<rect x='" + str(int(x)) + "' y='" + str(int(y)) + "' width='" + str(int(w)) +
+                "' height='" + str(int(h)) + "' rx='10' fill='" + fill + "' stroke='" + stroke +
+                "' stroke-width='1.8'/>"
+                "<circle cx='" + str(int(x + 22)) + "' cy='" + str(int(y + 32)) + "' r='10' fill='#fff' stroke='" + stroke + "'/>"
+                "<text class='ico' x='" + str(int(x + 22)) + "' y='" + str(int(y + 36)) + "'>&#9878;</text>"
+                "<text class='ndt' x='" + str(int(x + 42)) + "' y='" + str(int(y + 27)) + "'>" + _esc_t(title) + "</text>"
+                "<text class='nds' x='" + str(int(x + 42)) + "' y='" + str(int(y + 47)) + "'>" + _esc_t(sub) + "</text>"
+                "</g>")
+        svg_edges = []
+        for (x1, y1, x2, y2, col, dash) in _svg_edges:
+            dx = max(36, abs(x2 - x1) * 0.5)
+            d = "M{},{} C{},{} {},{} {},{}".format(
+                int(x1), int(y1), int(x1 + dx), int(y1), int(x2 - dx), int(y2), int(x2), int(y2))
+            svg_edges.append("<path d='" + d + "' fill='none' stroke='" + col + "' stroke-width='2' "
+                             + ("stroke-dasharray='7,5' " if dash else "") + "opacity='.85'/>")
+
+        world_svg = ("<svg id='chainsvg' width='" + str(W) + "' height='" + str(H) + "' viewBox='0 0 " +
+                     str(W) + " " + str(H) + "'>"
+                     + ''.join(svg_edges) + ''.join(svg_parts) + "</svg>")   # 固定控件(图例/说明)不进变换层
+        nodes = []
+        edges = []
+
+        _detail_js2 = json.dumps(_detail_map2, ensure_ascii=False)
         detail_map = {}
         for n in nodes:
             if n.get('detail_ev'):
@@ -1331,6 +1604,20 @@ def _edr_report_chain(pid, name, path, events, action='blocked'):
                             for a, b, c, d2, col, dash in edges)
         ev_rows = [(time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(ts)) if ts else '-', et, desc, pt) for ts, et, desc, pt in rows]
         ev_js = json.dumps([{'t': t, 'type': etype_label.get(et, et), 'd': (desc or '')[:260], 'p': int(pt or 0)} for t, et, desc, pt in ev_rows], ensure_ascii=False)
+        # 触犯规则统计(图下表格) + HitBehavior 汇总行
+        rule_stats = {}
+        for ts, et, det, pt in rows:
+            if et in ('chain', 'intercept'):
+                continue
+            st = rule_stats.setdefault(et, [0, 0])
+            st[0] += 1
+            st[1] += int(pt or 0)
+        rules_sorted = sorted(rule_stats.items(), key=lambda kv: -kv[1][1])
+        rules_table = ''.join(
+            "<tr><td><b>Behavior: " + _html_esc(et) + "</b></td><td>" + str(st[0]) +
+            "</td><td style='text-align:right;font-weight:700'>" + str(st[1]) + "</td></tr>"
+            for et, st in rules_sorted)
+        hit_behavior = ('HitBehavior: ' + ', '.join('Behavior: ' + et for et, _ in rules_sorted[:8])) if rules_sorted else 'HitBehavior: (none)'
         tree_rows = [(p, n, pp, al) for p, n, pp, al in parents] + \
                     [(int(pid or 0), name or 'Unknown.exe', path or '', None if node is None else node.get('alive'))] + children
         tree_html = ''.join(
@@ -1345,13 +1632,29 @@ def _edr_report_chain(pid, name, path, events, action='blocked'):
                ".meta{color:#546e7a;font-size:13px;line-height:1.7}"
                "table{border-collapse:collapse;width:100%;background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)}"
                "td{border-bottom:1px solid #eceff1;padding:6px 10px;font-size:12.5px}"
+               ".hitline{background:#263238;color:#ffab40;font:12.5px 'Consolas','Microsoft YaHei',monospace;padding:10px 14px;border-radius:10px;word-break:break-all}"
                ".alive{color:#2e7d32}.exited{color:#90a4ae}"
-               ".viewport{position:relative;width:100%;height:720px;background:#eef2f6;border:1px solid #e0e6ec;border-radius:14px;"
+               ".viewport{position:relative;width:100%;height:720px;background:#f7f9fc;border:1px solid #e0e6ec;border-radius:14px;"
                "overflow:hidden;cursor:grab;margin:12px 0 4px;user-select:none}"
                ".viewport.drag{cursor:grabbing}"
-               ".world{position:absolute;left:0;top:0;transform-origin:0 0}"
-               ".world svg{position:absolute;left:0;top:0;overflow:visible}"
-               ".wpath{fill:none;stroke-width:2.2;opacity:.85}"
+               ".vp-title{position:absolute;left:16px;top:12px;z-index:12;font-size:15px;font-weight:700;color:#0d47a1;pointer-events:none}"
+               "#toolbar{position:absolute;right:16px;top:12px;z-index:12;display:flex;gap:6px}"
+               "#toolbar button{background:#fff;border:1px solid #e0e6ec;border-radius:8px;padding:5px 12px;cursor:pointer;font-size:12px;color:#37474f}"
+               "#toolbar button:hover{background:#f0f4f8}"
+               "#legend{position:absolute;right:16px;top:64px;z-index:12;background:#fff;border:1px solid #e8edf2;"
+               "border-radius:10px;padding:10px 14px;box-shadow:0 2px 10px rgba(30,45,60,.08);pointer-events:none;min-width:110px}"
+               "#legend h3{margin:0 0 6px;font-size:12px;color:#37474f}"
+               "#legend .li{font-size:11px;color:#546e7a;line-height:1.7}"
+               "#notebox{position:absolute;left:16px;bottom:16px;z-index:12;background:#fff;border:1px solid #e8edf2;"
+               "border-left:3px solid #1565c0;border-radius:10px;padding:10px 14px;box-shadow:0 2px 10px rgba(30,45,60,.08);"
+               "pointer-events:none;max-width:420px;font-size:11px;color:#546e7a;line-height:1.6}"
+               "#notebox b{color:#0d47a1;font-size:13px}"
+               "#menu{position:absolute;right:16px;top:270px;z-index:14;width:330px;max-height:420px;overflow:auto;background:rgba(255,255,255,.98);"
+               "border:1px solid #e0e6ec;border-radius:12px;box-shadow:0 4px 18px rgba(30,45,60,.18);padding:12px;display:none}"
+               "#menu h3{margin:4px 0 8px;font-size:13px;color:#0d47a1}"
+               ".mi{border-bottom:1px solid #f0f3f6;padding:6px 2px;font-size:12px}"
+               ".mi .t{color:#37474f;font-weight:600}.mi .d{color:#546e7a;margin-top:2px;word-break:break-all}"
+               ".mi .p{color:#c62828;font-weight:700;float:right}"
                ".node{position:absolute;width:210px;transform:translate(-50%,-50%);background:#fff;border:1px solid #e3e9ef;"
                "border-radius:14px;padding:10px 12px 10px 16px;box-shadow:0 2px 10px rgba(30,45,60,.10);display:flex;align-items:center;gap:10px;cursor:pointer}"
                ".node:hover{box-shadow:0 4px 18px rgba(30,45,60,.22)}"
@@ -1367,17 +1670,14 @@ def _edr_report_chain(pid, name, path, events, action='blocked'):
                ".node.sev-low .bar{background:#2e7d32}.node.sev-low .pts{color:#2e7d32}"
                ".node.sev-none .bar{background:#b0bec5}.node.sev-none .pts{color:#90a4ae;color:#90a4ae}"
                ".node.sev-tree .bar{background:#37474f}.node.sev-tree .pts{color:#37474f}"
+               ".world{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none}"
+               ".world svg{position:absolute;left:0;top:0;overflow:visible;pointer-events:auto}"
+               ".ndt{font-size:13px;font-weight:700;fill:#1e2b3a}"
+               ".nds{font-size:10.5px;fill:#607d8b}"
+               ".ico{font-size:12px;fill:#546e7a;text-anchor:middle}"
+               "g.nd{cursor:pointer}g.nd:hover rect{stroke-width:2.6;filter:brightness(.97)}"
                "#tip{position:fixed;display:none;background:#263238;color:#eceff1;font-size:12px;padding:7px 10px;"
-               "border-radius:8px;pointer-events:none;z-index:50;max-width:360px;line-height:1.5;box-shadow:0 4px 14px rgba(0,0,0,.3)}"
-               "#menu{position:absolute;right:14px;top:14px;width:330px;max-height:600px;overflow:auto;background:rgba(255,255,255,.97);"
-               "border:1px solid #e0e6ec;border-radius:12px;box-shadow:0 4px 18px rgba(30,45,60,.18);padding:12px;display:none;z-index:20}"
-               "#menu h3{margin:4px 0 8px;font-size:14px;color:#0d47a1}"
-               ".mi{border-bottom:1px solid #f0f3f6;padding:6px 2px;font-size:12px}"
-               ".mi .t{color:#37474f;font-weight:600}.mi .d{color:#546e7a;margin-top:2px;word-break:break-all}"
-               ".mi .p{color:#c62828;font-weight:700;float:right}"
-               "#toolbar{position:absolute;left:14px;top:14px;z-index:20;display:flex;gap:6px}"
-               "#toolbar button{background:#fff;border:1px solid #e0e6ec;border-radius:8px;padding:5px 12px;cursor:pointer;font-size:12px;color:#37474f}"
-               "#toolbar button:hover{background:#f0f4f8}")
+               "border-radius:8px;pointer-events:none;z-index:50;max-width:360px;line-height:1.5;box-shadow:0 4px 14px rgba(0,0,0,.3)}")
         html = ("<!DOCTYPE html><html><head><meta charset='utf-8'><title>Attack Chain Report</title>"
                 "<style>" + css + "</style></head><body>"
                 "<div class='head'><h1>Attack Chain Report</h1>"
@@ -1386,12 +1686,17 @@ def _edr_report_chain(pid, name, path, events, action='blocked'):
                 + _html_esc(path or '') + " | " + time.strftime('%Y-%m-%d %H:%M:%S') +
                 " | Score <b>" + str(score) + "</b>/" + str(EDR_SCORE_THRESHOLD) + "</span></div>"
                 "<div class='viewport' id='vp'>"
+                "<div class='vp-title'>&#9878; EDR 行为链拓扑</div>"
                 "<div id='toolbar'><button onclick='zoom(1.25)'>+</button><button onclick='zoom(0.8)'>-</button>"
                 "<button onclick='reset()'>Reset</button></div>"
+                + _legend_html + _note_html +
                 "<div id='menu'><h3 id='mt'></h3><div id='mb'></div></div>"
-                "<div class='world' id='world'><svg id='edgsvg' width='" + str(W) + "' height='" + str(H) + "'></svg></div>"
+                "<div class='world' id='world'>" + world_svg + "</div>"
                 "</div>"
                 "<h2>Process Tree</h2>" + tree_html +
+                "<h2>Hit Behavior</h2><div class='hitline'>" + _html_esc(hit_behavior) + "</div>"
+                "<h2>Hit Rules</h2><table><tr><td><b>Behavior</b></td><td><b>Count</b></td>"
+                "<td><b>Total Pts</b></td></tr>" + rules_table + "</table>"
                 "<h2>Events Timeline (traced)</h2><table><tr><td><b>Time</b></td><td><b>Type</b></td>"
                 "<td><b>Detail</b></td><td><b>Pts</b></td></tr>" +
                 ''.join("<tr><td>" + t + "</td><td>" + _html_esc(ty) + "</td><td>" + _html_esc(d) +
@@ -1400,9 +1705,7 @@ def _edr_report_chain(pid, name, path, events, action='blocked'):
                 "<h2>Dropped Files</h2><ul>" + drop_html + "</ul>"
                 "<div id='tip'></div>"
                 "<script>"
-                "var NODES=[" + nodes_js + "];"
-                "var EDGES=[" + edges_js + "];"
-                "var DETAILS=" + detail_js + ";"
+                "var DETAILS=" + _detail_js2 + ";"
                 "var EVELIST=" + ev_js + ";"
                 "var sc=1,tx=0,ty=0;"
                 "var world=document.getElementById('world'),vp=document.getElementById('vp'),tip=document.getElementById('tip');"
@@ -1410,28 +1713,23 @@ def _edr_report_chain(pid, name, path, events, action='blocked'):
                 "function zoom(f){var r=Math.min(2.5,Math.max(0.25,sc*f));sc=r;apply();}"
                 "function reset(){sc=1;tx=0;ty=0;apply();}"
                 "function bez(x1,y1,x2,y2){var dx=Math.abs(x2-x1)*0.5;return 'M'+x1+','+y1+' C'+(x1+dx)+','+y1+' '+(x2-dx)+','+y2+' '+x2+','+y2;}"
-                "var svg=document.getElementById('edgsvg');"
-                "svg.innerHTML=EDGES.map(function(e){var c=document.createElementNS('http://www.w3.org/2000/svg','path');"
-                "c.setAttribute('d',bez(e[0],e[1],e[2],e[3]));c.setAttribute('class','wpath');"
-                "c.setAttribute('stroke',e[4]);if(e[5])c.setAttribute('stroke-dasharray','6,5');return c.outerHTML;}).join('');"
-                "NODES.forEach(function(n){var d=document.createElement('div');d.className='node sev-'+n.sev;"
-                "d.style.left=n.x+'px';d.style.top=n.y+'px';"
-                "d.innerHTML=\"<div class='bar'></div><div class='bd'><div class='nt'>\"+esc(n.t)+\"</div><div class='ns'>\"+esc(n.s)+\"</div></div>\""
-                "+(n.pts?\"<div class='pts'>+\"+n.pts+\"</div>\":'');"
-                "d.addEventListener('mousemove',function(ev){tip.style.display='block';tip.innerHTML=esc(n.tip);"
-                "tip.style.left=(ev.clientX+14)+'px';tip.style.top=(ev.clientY+14)+'px';});"
-                "d.addEventListener('mouseleave',function(){tip.style.display='none';});"
-                "d.addEventListener('click',function(){showMenu(n);});"
-                "world.appendChild(d);});"
+                "var svg=document.getElementById('chainsvg');"
                 "function esc(s){var d=document.createElement('div');d.textContent=s==null?'':String(s);return d.innerHTML;}"
-                "function showMenu(n){var m=document.getElementById('menu'),mt=document.getElementById('mt'),mb=document.getElementById('mb');"
-                "mt.textContent=n.t+'  +'+n.pts;var h='';"
-                "if(n.kind==='main'){h=EVELIST.map(function(e){return \"<div class='mi'><span class='p'>+\"+e.p+\"</span><div class='t'>\"+e.type+'  '+e.t+\"</div><div class='d'>\"+esc(e.d)+\"</div></div>\"}).join('');}"
-                "else if(DETAILS[n.t]){h=DETAILS[n.t].map(function(e){return \"<div class='mi'><span class='p'>+\"+e[2]+\"</span><div class='t'>\"+e[0]+\"</div><div class='d'>\"+esc(e[1])+\"</div></div>\"}).join('');}"
-                "else{h=\"<div class='mi'><div class='d'>\"+esc(n.tip)+\"</div></div>\";}"
+                "function showMenu(key,tipkey){var m=document.getElementById('menu'),mt=document.getElementById('mt'),mb=document.getElementById('mb');"
+                "mt.textContent=key;var rows=DETAILS[tipkey]||[];"
+                "var h=rows.map(function(r){return \"<div class='mi'><span class='p'>+\"+r[2]+\"</span><div class='t'>\"+esc(r[0])+\"</div><div class='d'>\"+esc(r[1])+\"</div></div>\"}).join('');"
+                "if(!h)h=\"<div class='mi'><div class='d'>(no detail)</div></div>\";"
                 "mb.innerHTML=h;m.style.display='block';}"
+                "svg.querySelectorAll('g.nd').forEach(function(gn){"
+                "gn.addEventListener('mousemove',function(ev){var dk=gn.getAttribute('data-tipkey');"
+                "var rows=(DETAILS[dk]||[]).map(function(r){return esc(r[0])+' | '+esc(r[1])+' | +'+r[2];}).join('<br>');"
+                "tip.style.display='block';tip.innerHTML=rows||esc(gn.getAttribute('data-key'));"
+                "tip.style.left=(ev.clientX+14)+'px';tip.style.top=(ev.clientY+14)+'px';});"
+                "gn.addEventListener('mouseleave',function(){tip.style.display='none';});"
+                "gn.addEventListener('click',function(){showMenu(gn.getAttribute('data-key'),gn.getAttribute('data-tipkey'));});"
+                "});"
                 "var drag=null;"
-                "vp.addEventListener('mousedown',function(e){if(e.target.closest('.node'))return;drag={x:e.clientX,y:e.clientY,tx:tx,ty:ty};vp.classList.add('drag');});"
+                "vp.addEventListener('mousedown',function(e){if(e.target.closest('#toolbar')||e.target.closest('#menu'))return;drag={x:e.clientX,y:e.clientY,tx:tx,ty:ty};vp.classList.add('drag');});"
                 "window.addEventListener('mousemove',function(e){if(!drag)return;tx=drag.tx+(e.clientX-drag.x);ty=drag.ty+(e.clientY-drag.y);apply();});"
                 "window.addEventListener('mouseup',function(){drag=null;vp.classList.remove('drag');});"
                 "vp.addEventListener('wheel',function(e){e.preventDefault();zoom(e.deltaY<0?1.12:0.89);},{passive:false});"
@@ -1441,8 +1739,13 @@ def _edr_report_chain(pid, name, path, events, action='blocked'):
         fpath = os.path.join(LINE_REPORT_DIR, fname)
         with open(fpath, 'w', encoding='utf-8') as f:
             f.write(html)
-        global _g_last_chain_html
         _g_last_chain_html = fpath
+        try:
+            import time as _tm
+            with _g_report_dedup_lock:
+                _g_report_dedup[_rk] = (_tm.monotonic(), fpath)
+        except Exception:
+            pass
         _log("[EDR溯源] 攻击链报告已生成: {}".format(fpath))
         _edr_log("REPORT {}({}) -> {} ({} events)".format(name, pid, fpath, len(rows)))
         # 只保留最近 100 份报告
@@ -1539,7 +1842,7 @@ def _edr_enforce_chain(pid):
                          action='terminated', extra='评分达{}触发整链回滚'.format(EDR_SCORE_THRESHOLD))
     _edr_report_chain(pid, name, path, [('Score threshold reached - chain rolled back', 0)],
                       action='rolled back')
-    _notify("Threat Blocked", "Threat Blocked {}".format(name),
+    _notify("Threat Alert", "Threat Alert {}".format(name),
             pid=pid, name=name, path=path)
     # 清账(账本在主进程键下)
     try:
@@ -1647,9 +1950,8 @@ def _retro_drop_recheck(filepath):
                                  chain_desc[:70]))
         _edr_add_event(pid, name or 'Unknown.exe', ppath or '', 'mal_drop', 20,
                        'Retro: dropper of later-flagged {}'.format(os.path.basename(filepath)))
-        _notify("Threat Blocked",
-                "Dropper tracked: {} released {}".format(name or 'Unknown.exe',
-                                                         os.path.basename(filepath)),
+        _notify("Threat Alert",
+                "Threat Alert {}".format(name or 'Unknown.exe'),
                 pid=pid, name=name or 'Unknown.exe', path=ppath)
     except Exception:
         pass
@@ -1690,16 +1992,29 @@ _g_dropscan_start_ts = time.time()
 # 威胁标签: 被任意主防/行为拦截终止过的进程镜像路径 -> 若重生, 循环击杀(DefenseMode 不豁免)
 _g_threat_tags = {}
 _g_threat_tags_lock = threading.Lock()
+_g_threat_tags_ts = {}       # 打标签时间(WebUI Detected Threats 页展示)
+_g_tag_exempt = set()        # Remove Tag 后的会话豁免: 不打标签 + 循环击杀跳过(仅本次运行)
+_g_tag_alive_paths = set()   # _threat_watch_loop 快照顺带维护: 当前有活进程的标签路径
 
 def _tag_threat_path(path, tag='Threat'):
     try:
         p = os.path.normcase(os.path.normpath(str(path or '')))
         if not p or not p.endswith(('.exe', '.com', '.scr', '.pif')):
             return
+        if p in _g_tag_exempt:
+            # Remove Tag(本次会话不再拦截): 不再打标签
+            return
+        if _is_sandboxie_critical(p):
+            # Sandboxie 服务/基础设施永不打标签(打了会被15ms循环连坐清杀->服务死)
+            return
+        if _is_boxed_path(p):
+            # 盒子内实例同理: 杀它触发沙箱服务重生循环 -> SbieSvc 卡死(2026-11-28 事故)
+            return
         with _g_threat_tags_lock:
             if p in _g_threat_tags:
                 return
             _g_threat_tags[p] = tag
+            _g_threat_tags_ts[p] = time.time()
         _log("[威胁标签] {}: {} (循环击杀已启用)".format(tag, p))
     except Exception:
         pass
@@ -1708,6 +2023,33 @@ def _is_threat_tagged(path):
     try:
         p = os.path.normcase(os.path.normpath(str(path or '')))
         return bool(p) and p in _g_threat_tags
+    except Exception:
+        return False
+
+def _is_tag_exempt(path):
+    """本次会话豁免(Remove Tag): 不打标签、循环击杀跳过。"""
+    try:
+        p = os.path.normcase(os.path.normpath(str(path or '')))
+        return bool(p) and p in _g_tag_exempt
+    except Exception:
+        return False
+
+def _remove_threat_tag(path, exempt=True):
+    """移除威胁标签(WebUI Detected Threats 页操作)。exempt=True 时本次会话不再拦截。"""
+    try:
+        p = os.path.normcase(os.path.normpath(str(path or '')))
+        removed = False
+        with _g_threat_tags_lock:
+            if p in _g_threat_tags:
+                _g_threat_tags.pop(p, None)
+                removed = True
+            _g_threat_tags_ts.pop(p, None)
+        if exempt and p:
+            _g_tag_exempt.add(p)
+        if removed:
+            _log("[威胁标签] 已移除: {}{}".format(
+                p, ' (本次会话不再拦截)' if exempt else ''))
+        return removed
     except Exception:
         return False
 
@@ -1736,7 +2078,7 @@ def _quarantine_new_drop(filepath, vt='', enforce=False):
         if dest:
             _log("[隔离-文件] 恶意释放文件已隔离(可还原): {} [{}]".format(filepath, vt))
             _scan_log("[隔离-文件] {} [{}]".format(filepath, vt))
-            _notify("Threat Quarantined", "Threat Quarantined {}".format(os.path.basename(filepath)))
+            _notify("Threat Alert", "Threat Alert {}".format(os.path.basename(filepath)))
             return 'quarantined'
         return 'kept'
     except Exception:
@@ -1780,7 +2122,7 @@ def _rollback_chain_files(pids, notify=True):
                     _record_interception('攻击链文件隔离', fname, fp, threat_type=(_t or 'Threat'),
                                          action='quarantined', extra=verdict)
                     if notify:
-                        _notify("Threat Quarantined", "Threat Quarantined {}".format(fname))
+                        _notify("Threat Alert", "Threat Alert {}".format(fname))
             else:
                 # 纵深防御: 引擎判白后端点仍独立研判, 可疑则隔离而非删除
                 _sec = None
@@ -1798,7 +2140,7 @@ def _rollback_chain_files(pids, notify=True):
                                              confidence=int(_sec[1]), engine='Endpoint-Secondary',
                                              action='quarantined', extra=_sec[0])
                         if notify:
-                            _notify("Threat Quarantined", "Threat Quarantined {}".format(fname))
+                            _notify("Threat Alert", "Threat Alert {}".format(fname))
                 else:
                     try:
                         os.remove(fp)
@@ -2045,8 +2387,19 @@ def _diag_atexit():
     except Exception:
         pass
 
+def _diag_sys_hook(t, v, tb):
+    try:
+        a = type('ED', (), {})()
+        a.exc_type = t
+        a.exc_value = v
+        a.exc_traceback = tb
+        a.thread = None
+        _diag_excepthook(a)
+    except Exception:
+        pass
+
 try:
-    sys.excepthook = _diag_excepthook
+    sys.excepthook = _diag_sys_hook
     threading.excepthook = _diag_excepthook
     atexit.register(_diag_atexit)
     # 活体取证: 每30s导出全线程栈快照(外部TerminateProcess时, 最后一份=死亡现场)
@@ -2106,6 +2459,8 @@ def _endpoint_log(msg):
 # ===== 托盘通知(全局, 线程安全: 经 _gui_queue 回 GUI 线程) =====
 _g_tray = None
 _g_last_chain_html = None
+_g_report_dedup = {}       # root_pid -> (monotonic_ts, fpath): 同一条链短时间只出一份报告
+_g_report_dedup_lock = __import__('threading').Lock()
 _g_last_alert = {}
 _g_last_alert_lock = threading.Lock()
 SETTINGS_JSON_PATH = os.path.join(BASE_DIR, 'settings.json')
@@ -2139,6 +2494,49 @@ def _notify(title, body, pid=None, name=None, path=None):
         except Exception:
             pass
     _log("[通知] {}: {}".format(title, body))
+
+
+# ===== SevenAgent ETA 事件流(11-25): SevenAgent 发送 -> 主程序接收 -> LocalHost 发送到 WebUI =====
+# 2026-12-01 升级为统一事件流: SevenAgent 消息(含 weak 静默规则) + 主防拦截/放行镜像 全部入列,
+# 放行就是放行、拦截就是拦截, 主页必须像正常 EDR 事件流(用户要求)。
+# 事件环形缓冲(事件页展示用): 最新600条; 累计计数供横幅统计
+_g_agent_events = _collections.deque(maxlen=600)
+_g_agent_events_lock = threading.Lock()
+_g_agent_events_total = [0]   # 累计事件数(含已滚出的)
+_g_agent_return_total = [0]   # ETW 文件模式放行记录(用户 2026-12-02: 只增长数字, 不写日志/Event/主界面)
+
+_AGENT_EVT_CN = {
+    'ImageLoad.SuspiciousSideload': 'Suspicious DLL Sideload Chain',
+    'ProcessCmdline.TTP.High': 'High-Risk Command Line Behavior',
+    'ProcessCmdline.TTP.Mid': 'Medium-Risk Command Line Behavior',
+    'ProcessCmdline.TOP.Low': 'Low-Risk Command Line Behavior',
+    'PendingChain': 'Pending Correlation Chain',
+}
+
+def _agent_evt_cn(behavior):
+    """行为标识 -> 英文事件名(未映射的原样透传)。"""
+    return _AGENT_EVT_CN.get(str(behavior or ''), str(behavior or 'Unknown Event'))
+
+def _record_agent_event(behavior, detail='', pid=0, score=0, blocked=False, module='',
+                        source='agent', action=''):
+    """统一事件流入列。source: agent(SevenAgent ETA) / guard(主防拦截·放行镜像);
+    blocked=True 表示该事件产生了实际阻止; action: terminated/released/quarantined/reported/blocked。"""
+    try:
+        if not action:
+            action = 'terminated' if blocked else 'reported'
+        with _g_agent_events_lock:
+            _g_agent_events.appendleft({
+                'time': time.strftime('%H:%M:%S'), '_ts': time.time(),
+                'event': _agent_evt_cn(behavior),
+                'detail': str(detail or '')[:300],
+                'pid': int(pid or 0), 'score': int(score or 0),
+                'blocked': bool(blocked),
+                'source': str(source or 'agent')[:16],
+                'action': str(action)[:24],
+                'module': str(module or '')[:260]})
+            _g_agent_events_total[0] += 1
+    except Exception:
+        pass
 
 def _on_tray_message_clicked():
     try:
@@ -2196,6 +2594,113 @@ _CONSOLE_FORCED_ON = {'realtime_protect'}
 # 控制台可设置的模型选项(默认 SevenEngine V3 Flash)
 _CONSOLE_MODEL_OPTIONS = ('seven-v3-flash', 'xdows-flash', 'xdows-standard', 'xdows-pro', 'xdows-adaptive', 'tanka2', 'seven')
 
+def _console_threats(limit=200):
+    """WebUI Detected Threats 页: 威胁标签表(path/tag/time/alive)。
+    alive 来自 _threat_watch_loop 快照维护的 _g_tag_alive_paths, 零额外开销。"""
+    try:
+        with _g_threat_tags_lock:
+            items = list(_g_threat_tags.items())
+        alive = set(_g_tag_alive_paths)
+        out = []
+        for p, t in items:
+            ts = _g_threat_tags_ts.get(p, 0)
+            out.append({
+                'path': p, 'tag': t,
+                'time_str': time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(ts)) if ts else '-',
+                'alive': p in alive,
+                'exempt': p in _g_tag_exempt,
+            })
+        out.sort(key=lambda x: x['time_str'], reverse=True)
+        return out[:limit]
+    except Exception:
+        return []
+
+def _console_protection_state():
+    """WebUI 防护状态卡(主防真实信息): 
+    实时保护 = SevenAgent 就绪 + 主防 native(未就绪 -> Partially enabled 橙色);
+    文件保护 = file_protect 设置 + file-monitor 子进程存活(未开启 -> Not Enabled)。"""
+    agent = _g_seven_agent
+    agent_ready = False
+    agent_pid = 0
+    if agent is not None:
+        proc = getattr(agent, 'proc', None)
+        if proc is not None:
+            try:
+                if proc.poll() is None:
+                    agent_ready = True
+                    agent_pid = proc.pid
+            except Exception:
+                pass
+    agent_mode = 'Off'
+    if agent is not None:
+        agent_mode = 'HookFallback' if getattr(agent, 'hook_only', False) else 'ETW'
+    rm = getattr(g_window, '_realtime_monitor', None) if g_window else None
+    native = bool(getattr(rm, '_native_ok', False))
+    fm = getattr(g_window, '_file_monitor', None) if g_window else None
+    fm_alive = False
+    try:
+        fm_alive = bool(fm and getattr(fm, '_proc', None) and fm._proc.poll() is None)
+    except Exception:
+        pass
+    # 文件保护以设置开关为准(设置即真相, 用户 2026-12-01: "我文件防护开了"不应显示
+    # Not Enabled) —— 子进程死活只在 file_monitor_alive 里做诊断, 不改变用户视角状态。
+    file_on = bool(g_settings.get('file_protect', False))
+    return {
+        'agent_ready': agent_ready, 'agent_pid': agent_pid, 'agent_mode': agent_mode,
+        'native_ok': native,
+        'realtime': 'active' if (agent_ready and native) else 'partial',
+        'file_monitor_alive': fm_alive,
+        'file_protect': 'active' if file_on else 'disabled',
+    }
+
+def _console_kill_by_path(path):
+    """按镜像路径终止进程(Toolhelp 快照 + 精确路径匹配)。返回被终止的 PID 列表。"""
+    killed = []
+    try:
+        rm = getattr(g_window, '_realtime_monitor', None) if g_window else None
+        if rm is None or not hasattr(rm, '_terminate_process'):
+            return killed
+        from ctypes import wintypes as _wt
+        k32 = ctypes.windll.kernel32
+        target = os.path.normcase(os.path.normpath(str(path or '')))
+        if not target:
+            return killed
+        tname = os.path.basename(target).lower()
+
+        class _PE2(ctypes.Structure):
+            _fields_ = [("dwSize", _wt.DWORD), ("cntUsage", _wt.DWORD),
+                        ("th32ProcessID", _wt.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
+                        ("th32ModuleID", _wt.DWORD), ("cntThreads", _wt.DWORD),
+                        ("th32ParentProcessID", _wt.DWORD), ("pcPriClassBase", ctypes.c_long),
+                        ("dwFlags", _wt.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
+        k32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+        hs = k32.CreateToolhelp32Snapshot(0x2, 0)
+        if not hs or hs == ctypes.c_void_p(-1).value:
+            return killed
+        cands = []
+        try:
+            pe = _PE2()
+            pe.dwSize = ctypes.sizeof(pe)
+            ok = k32.Process32FirstW(ctypes.c_void_p(hs), ctypes.byref(pe))
+            while ok:
+                if (pe.szExeFile or '').lower() == tname:
+                    cands.append(int(pe.th32ProcessID))
+                ok = k32.Process32NextW(ctypes.c_void_p(hs), ctypes.byref(pe))
+        finally:
+            k32.CloseHandle(ctypes.c_void_p(hs))
+        for pid in cands:
+            try:
+                p = rm._get_process_path(pid)
+                if p and os.path.normcase(os.path.normpath(p)) == target:
+                    ok2, _acc = rm._terminate_process(pid)
+                    if ok2:
+                        killed.append(pid)
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return killed
+
 def _console_list_chains(limit=30):
     """Line/ 下攻击链报告(最新在前)。"""
     try:
@@ -2234,26 +2739,40 @@ def _console_proc_info(pid):
                     info['name'] = os.path.basename(buf.value)
             except Exception:
                 pass
-            # 命令行: NtQueryInformationProcess -> PEB -> RTL_USER_PROCESS_PARAMETERS (仅原生源)
+            # 命令行: 优先复用 RealtimeMonitor 的读取链(Wow64/32位进程全覆盖 + 乱码校验),
+            # 失败再走下方内联 PEB 读取(仅 x64 原生源) —— 修复控制台 CMDLine 不显示问题
             try:
-                ntdll = ctypes.windll.ntdll
-                peb = ctypes.c_void_p()
-                if ntdll.NtQueryInformationProcess(ctypes.c_void_p(h), 0, ctypes.byref(peb), ctypes.sizeof(peb), None) == 0 and peb.value:
-                    params = ctypes.c_void_p()
-                    if k32.ReadProcessMemory(ctypes.c_void_p(h), ctypes.c_void_p(peb.value + 0x20),
-                                             ctypes.byref(params), ctypes.sizeof(params), None) and params.value:
-                        ln = ctypes.c_ushort()
-                        ptr = ctypes.c_void_p()
-                        if k32.ReadProcessMemory(ctypes.c_void_p(h), ctypes.c_void_p(params.value + 0x70),
-                                                 ctypes.byref(ln), ctypes.sizeof(ln), None) and 0 < ln.value <= 65536:
-                            if k32.ReadProcessMemory(ctypes.c_void_p(h), ctypes.c_void_p(params.value + 0x78),
-                                                     ctypes.byref(ptr), ctypes.sizeof(ptr), None) and ptr.value:
-                                cb = ctypes.create_unicode_buffer(ln.value // 2 + 1)
-                                if k32.ReadProcessMemory(ctypes.c_void_p(h), ctypes.c_void_p(ptr.value),
-                                                         cb, ln.value, None):
-                                    info['cmdline'] = cb.value
+                rm = getattr(g_window, '_realtime_monitor', None) if g_window else None
+                if rm and hasattr(rm, '_get_process_cmdline'):
+                    _c = rm._get_process_cmdline(pid) or ''
+                    if _c and hasattr(rm, '_cmdline_plausible') and not rm._cmdline_plausible(
+                            _c, (info.get('name') or '').lower()):
+                        _c = ''
+                    if _c:
+                        info['cmdline'] = _c
             except Exception:
                 pass
+            if not info['cmdline']:
+                # 内联回退: NtQueryInformationProcess -> PEB -> RTL_USER_PROCESS_PARAMETERS (仅 x64 原生源)
+                try:
+                    ntdll = ctypes.windll.ntdll
+                    peb = ctypes.c_void_p()
+                    if ntdll.NtQueryInformationProcess(ctypes.c_void_p(h), 0, ctypes.byref(peb), ctypes.sizeof(peb), None) == 0 and peb.value:
+                        params = ctypes.c_void_p()
+                        if k32.ReadProcessMemory(ctypes.c_void_p(h), ctypes.c_void_p(peb.value + 0x20),
+                                                 ctypes.byref(params), ctypes.sizeof(params), None) and params.value:
+                            ln = ctypes.c_ushort()
+                            ptr = ctypes.c_void_p()
+                            if k32.ReadProcessMemory(ctypes.c_void_p(h), ctypes.c_void_p(params.value + 0x70),
+                                                     ctypes.byref(ln), ctypes.sizeof(ln), None) and 0 < ln.value <= 65536:
+                                if k32.ReadProcessMemory(ctypes.c_void_p(h), ctypes.c_void_p(params.value + 0x78),
+                                                         ctypes.byref(ptr), ctypes.sizeof(ptr), None) and ptr.value:
+                                    cb = ctypes.create_unicode_buffer(ln.value // 2 + 1)
+                                    if k32.ReadProcessMemory(ctypes.c_void_p(h), ctypes.c_void_p(ptr.value),
+                                                             cb, ln.value, None):
+                                        info['cmdline'] = cb.value
+                except Exception:
+                    pass
             k32.CloseHandle(ctypes.c_void_p(h))
         else:
             # 已退出: 通知里记录过名字的话由前端显示, 这里保持空
@@ -2281,6 +2800,46 @@ class _ConsoleHandler(_BaseHTTPHandler):
     def log_message(self, fmt, *args):
         pass
 
+    def _cors_ok(self):
+        """跨域许可判定: 仅 UIMain 内嵌页面(file:// 源 -> Origin: null, 或虚拟主机源
+        https://seven.local), 且 UA 带 UIMain 标记。浏览器控制台与本机进程均为同源/
+        无 Origin, 不需要也不发放。"""
+        try:
+            hdrs = self.headers
+            return (hdrs is not None
+                    and hdrs.get('Origin') in ('null', 'file://', 'https://seven.local')
+                    and _UI_CORS_UA in (hdrs.get('User-Agent') or ''))
+        except Exception:
+            return False
+
+    def _cors_headers(self, allow_json=False):
+        """回显请求 Origin(QtWebEngine 的 file:// 源是字面 'file://', WebView2 是 'null')。"""
+        try:
+            origin = self.headers.get('Origin') or 'null'
+        except Exception:
+            origin = 'null'
+        self.send_header('Access-Control-Allow-Origin', origin)
+        self.send_header('Vary', 'Origin')
+        if allow_json:
+            self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+            self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+            self.send_header('Access-Control-Max-Age', '600')
+
+    def do_OPTIONS(self):
+        """CORS 预检(仅 UIMain 内嵌页面, 见 _cors_ok)。"""
+        try:
+            if self._cors_ok():
+                self.send_response(204)
+                self._cors_headers(allow_json=True)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+            else:
+                self.send_response(403)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+        except Exception:
+            pass
+
     def _json(self, obj, code=200):
         try:
             data = json.dumps(obj, ensure_ascii=False).encode('utf-8')
@@ -2288,6 +2847,8 @@ class _ConsoleHandler(_BaseHTTPHandler):
             self.send_header('Content-Type', 'application/json; charset=utf-8')
             self.send_header('Content-Length', str(len(data)))
             self.send_header('Cache-Control', 'no-store')
+            if self._cors_ok():
+                self._cors_headers()
             self.end_headers()
             self.wfile.write(data)
         except Exception:
@@ -2311,6 +2872,31 @@ class _ConsoleHandler(_BaseHTTPHandler):
     def do_GET(self):
         try:
             p = self.path.split('?')[0]
+            if p.startswith('/api/_win/'):
+                # UIMain 窗口命令兜底(js_api 失效时页面会走这条 HTTP 通道)
+                ok = False
+                try:
+                    cmd = p[len('/api/_win/'):].strip().lower()
+                    import ctypes as _ct
+                    _u = _ct.WinDLL('user32', use_last_error=True)
+                    _u.FindWindowW.restype = _ct.c_void_p
+                    _u.FindWindowW.argtypes = [_ct.c_wchar_p, _ct.c_wchar_p]
+                    hwnd = _u.FindWindowW(None, 'SevenEndpoint UI')
+                    if hwnd:
+                        if cmd == 'min':
+                            _u.ShowWindow(hwnd, 6)
+                            ok = True
+                        elif cmd == 'close':
+                            _u.PostMessageW(hwnd, 0x0010, 0, 0)
+                            ok = True
+                        elif cmd == 'show':
+                            _u.ShowWindow(hwnd, 9)
+                            _u.SetForegroundWindow(hwnd)
+                            ok = True
+                except Exception:
+                    ok = False
+                self._json({'ok': ok})
+                return
             if p.startswith('/api/chains'):
                 # 攻击链报告查询: /api/chains?pid=N -> Line/chain_<pid>_*.html 列表(新->旧)
                 try:
@@ -2368,17 +2954,37 @@ class _ConsoleHandler(_BaseHTTPHandler):
                     _logs = list(_g_log_lines)[-300:]
                 except Exception:
                     _logs = []
+                try:
+                    with _g_agent_events_lock:
+                        _events = list(_g_agent_events)
+                except Exception:
+                    _events = []
+                # 横幅统计(SevenAgent ETA): 统一事件流(SevenAgent 消息 + 主防拦截/放行镜像)后,
+                # 事件流是单一事实源 —— 拦截记录已镜像进事件, 不再对 _g_intercept_records 重复计数。
+                # ETW 文件模式的放行记录(batch)不在事件流里(用户口径: 只增长数字), 单独累加。
+                try:
+                    _rel = sum(1 for e in _events if not e.get('blocked')) + _g_agent_return_total[0]
+                    _blk = sum(1 for e in _events if e.get('blocked'))
+                except Exception:
+                    _rel = _blk = 0
                 self._json({'ok': True,
                             'settings': dict(g_settings),
                             'notifications': _nots,
                             'interceptions': _inter,
+                            'events': _events,
+                            'threats': _console_threats(),
                             'chains': _console_list_chains(),
                             'logs': _logs,
+                            'ui': _console_ui_state(),
                             'stats': {
                                 'uptime_sec': int(time.time() - _G_START_TIME[0]),
                                 'notification_count': len(_nots),
                                 'interception_count': len(_inter),
+                                'event_count': int(_g_agent_events_total[0]),
+                                'released_count': _rel,
+                                'blocked_count': _blk,
                                 'defense_mode': bool(g_settings.get('DefenseMode', False)),
+                                'protection': _console_protection_state(),
                                 'product': 'SevenEndpointSecurity'},
                             })
                 return
@@ -2387,6 +2993,19 @@ class _ConsoleHandler(_BaseHTTPHandler):
                 if re.fullmatch(r'[A-Za-z0-9_.-]+', name or '') and name.lower().endswith(('.svg', '.png', '.ico')):
                     ct = {'.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon'}[os.path.splitext(name)[1].lower()]
                     self._file_bytes(os.path.join(_ICON_DIR, name), ct)
+                else:
+                    self.send_response(404); self.send_header('Content-Length', '0'); self.end_headers()
+                return
+            if p.startswith('/ui/'):
+                # 可选 UI 模块静态资源(LocalHost 映射给 WebView, 与 API 同源):
+                # 仅 Infrasonic\UI 目录内、basename、白名单扩展名 —— 防目录穿越/任意文件读取
+                fname = os.path.basename(p[len('/ui/'):])
+                ext = os.path.splitext(fname)[1].lower()
+                cts = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+                       '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml',
+                       '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2'}
+                if fname and ext in cts and os.path.isfile(os.path.join(_UI_MODULE_DIR, fname)):
+                    self._file_bytes(os.path.join(_UI_MODULE_DIR, fname), cts[ext])
                 else:
                     self.send_response(404); self.send_header('Content-Length', '0'); self.end_headers()
                 return
@@ -2420,6 +3039,19 @@ class _ConsoleHandler(_BaseHTTPHandler):
 
     def do_POST(self):
         try:
+            if self.path.startswith('/api/ui/register'):
+                # 可选 UI 模块(UIMain)一次性 PID 注册: 连接发起者必须就是 UIMain.exe 本身
+                self._json(*_ui_register_pid(self))
+                return
+            if self.path.startswith('/api/agent/restart'):
+                self._api_agent_restart()
+                return
+            if self.path.startswith('/api/threats/action'):
+                self._api_threats_action()
+                return
+            if self.path.startswith('/api/quarantine/open'):
+                self._api_quarantine_open()
+                return
             if not self.path.startswith('/api/settings'):
                 self._json({'ok': False, 'error': 'unknown endpoint'}, 404)
                 return
@@ -2464,20 +3096,181 @@ class _ConsoleHandler(_BaseHTTPHandler):
             except Exception:
                 pass
 
+    def _api_quarantine_open(self):
+        """WebUI Open Quarantine 按钮: 投递 GUI 队列弹出隔离区对话框(与托盘菜单同路)。"""
+        try:
+            def _open():
+                try:
+                    QuarantineDialog(g_window if g_window else None).exec()
+                except Exception as e:
+                    _log('[控制台] 打开隔离区失败: {}'.format(e))
+            _gui_queue.put(_open)
+            _log('[控制台] Open Quarantine: 已请求打开隔离区')
+            self._json({'ok': True})
+        except Exception as e:
+            self._json({'ok': False, 'error': str(e)}, 500)
+
+    def _api_agent_restart(self):
+        """WebUI 刷新按钮: 终止 SevenAgent 进程, _serve 循环 2s 内自动拉起新实例
+        (ETW 会话残留由 C 端退出清理 + 183 自愈兜底)。"""
+        try:
+            agent = _g_seven_agent
+            killed = False
+            if agent is not None:
+                proc = getattr(agent, 'proc', None)
+                if proc is not None:
+                    try:
+                        if proc.poll() is None:
+                            proc.kill()
+                            killed = True
+                    except Exception:
+                        pass
+            if killed:
+                _log('[控制台] SevenAgent 重启请求: 已终止旧实例, TCP 巡检将自动重拉')
+            else:
+                _log('[控制台] SevenAgent 重启请求: 当前无存活实例(TCP 巡检将自动拉起)')
+            self._json({'ok': True, 'restarted': killed})
+        except Exception as e:
+            self._json({'ok': False, 'error': str(e)}, 500)
+
+    def _api_threats_action(self):
+        """Detected Threats 页操作(全英文界面, 单行操作):
+        - eliminate_terminated: 清除被终止威胁(仅当该路径无活进程)
+        - terminate_eliminate:  终止威胁并清除(按路径杀进程 + 移除标签)
+        - remove_tag:           移除标签且本次会话不再拦截"""
+        try:
+            n = int(self.headers.get('Content-Length') or 0)
+            data = json.loads(self.rfile.read(n).decode('utf-8', errors='replace') or '{}')
+            if not isinstance(data, dict):
+                self._json({'ok': False, 'error': 'bad body'}, 400)
+                return
+            act = str(data.get('action', ''))
+            # 注意: normpath('') 会变成 '.', 必须先判原始串再归一化, 否则空路径绕过校验
+            raw_path = str(data.get('path', '') or '').strip()
+            path = os.path.normcase(os.path.normpath(raw_path)) if raw_path else ''
+            if act not in ('eliminate_terminated', 'terminate_eliminate', 'remove_tag',
+                           'auto_quarantine'):
+                self._json({'ok': False, 'error': 'unknown action'}, 400)
+                return
+            if not path:
+                self._json({'ok': False, 'error': 'path required'}, 400)
+                return
+            if act == 'remove_tag':
+                removed = _remove_threat_tag(path, exempt=True)
+                _record_interception('威胁标签移除', os.path.basename(path), path,
+                                     threat_type='Tag Removed (session exempt)',
+                                     engine='Console', action='released',
+                                     extra='Remove Tag: 本次会话不再拦截')
+                self._json({'ok': True, 'removed': removed})
+                return
+            alive = set(_g_tag_alive_paths)
+            if act == 'auto_quarantine':
+                # Auto operation 按钮(用户 2026-12-02): 一键直接隔离威胁文件, 全程隔离不删除
+                killed = _console_kill_by_path(path)
+                qres = ''
+                try:
+                    if os.path.isfile(path) and not _in_engine_dir(path) \
+                            and not _in_infrasonic_dir(path):
+                        dest = _quarantine_file(path, 'Auto Quarantine via Console')
+                        qres = dest if dest else 'failed'
+                except Exception as _qe:
+                    qres = 'error: {}'.format(_qe)
+                removed = _remove_threat_tag(path, exempt=False)
+                if killed:
+                    _record_interception('控制台自动隔离', os.path.basename(path), path,
+                                         threat_type='Auto Quarantine',
+                                         engine='Console', action='terminated',
+                                         extra='Auto operation PID:{} quarantine:{}'.format(
+                                             ','.join(str(x) for x in killed), qres or 'n/a'))
+                elif qres and qres != 'failed':
+                    _record_interception('控制台自动隔离', os.path.basename(path), path,
+                                         threat_type='Auto Quarantine',
+                                         engine='Console', action='quarantined',
+                                         extra='quarantine: {}'.format(qres))
+                _log('[控制台] Auto operation: {} killed={} quarantine={}'.format(
+                    path, killed, qres or 'n/a'))
+                self._json({'ok': True, 'killed': killed, 'quarantine': qres, 'removed': removed})
+                return
+            alive = set(_g_tag_alive_paths)
+            if act == 'eliminate_terminated':
+                if path in alive:
+                    self._json({'ok': False, 'error': 'process still running'}, 409)
+                    return
+                removed = _remove_threat_tag(path, exempt=False)
+                qres = ''
+                try:
+                    if os.path.isfile(path) and not _in_engine_dir(path) \
+                            and not _in_infrasonic_dir(path):
+                        # 清除威胁 = 威胁文件隔离(用户 2026-12-02"是隔离不是删除"): 纯隔离不删除
+                        dest = _quarantine_file(path, 'Threat Eliminated via Console')
+                        qres = dest if dest else 'failed'
+                except Exception as _qe:
+                    qres = 'error: {}'.format(_qe)
+                if qres and qres != 'failed':
+                    _record_interception('控制台清除威胁', os.path.basename(path), path,
+                                         threat_type='Eliminated via Console',
+                                         engine='Console', action='quarantined',
+                                         extra='quarantine: {}'.format(qres))
+                self._json({'ok': True, 'removed': removed, 'quarantine': qres})
+                return
+            # terminate_eliminate: 先杀后清 + 威胁文件隔离
+            killed = _console_kill_by_path(path)
+            removed = _remove_threat_tag(path, exempt=False)
+            qres = ''
+            try:
+                if os.path.isfile(path) and not _in_engine_dir(path) \
+                        and not _in_infrasonic_dir(path):
+                    dest = _quarantine_file(path, 'Threat Eliminated via Console')
+                    qres = dest if dest else 'failed'
+            except Exception as _qe:
+                qres = 'error: {}'.format(_qe)
+            if killed:
+                _record_interception('控制台清除威胁', os.path.basename(path), path,
+                                     threat_type='Eliminated via Console',
+                                     engine='Console', action='terminated',
+                                     extra='Terminate & Eliminate PID:{} quarantine:{}'.format(
+                                         ','.join(str(x) for x in killed), qres or 'n/a'))
+            elif qres and qres != 'failed':
+                _record_interception('控制台清除威胁', os.path.basename(path), path,
+                                     threat_type='Eliminated via Console',
+                                     engine='Console', action='quarantined',
+                                     extra='quarantine: {}'.format(qres))
+            _log('[控制台] Terminate & Eliminate: {} killed={} removed={} quarantine={}'.format(
+                path, killed, removed, qres or 'n/a'))
+            self._json({'ok': True, 'killed': killed, 'removed': removed, 'quarantine': qres})
+        except Exception as e:
+            try:
+                self._json({'ok': False, 'error': str(e)}, 500)
+            except Exception:
+                pass
+
 def _console_start():
     """启动 LocalHost 控制台(仅绑定127.0.0.1, 端口26080起顺延)。"""
     _G_START_TIME[0] = time.time()
     srv = None
     port = _CONSOLE_PORT_BASE
+    class _QuietServer(_ThreadingHTTPServer):
+        def handle_error(self, request, client_address):
+            try:
+                exc = sys.exc_info()[1]
+                if isinstance(exc, (ConnectionResetError, ConnectionAbortedError, TimeoutError)):
+                    _log('[控制台] 客户端连接中断({}) {}'.format(
+                        type(exc).__name__, client_address))
+                    return
+            except Exception:
+                pass
+            _log('[控制台] 请求处理异常: {}'.format(sys.exc_info()[1]))
+
     for _ in range(10):
         try:
-            srv = _ThreadingHTTPServer(('127.0.0.1', port), _ConsoleHandler)
+            srv = _QuietServer(('127.0.0.1', port), _ConsoleHandler)
             break
         except OSError:
             port += 1
     if srv is None:
         _log("[控制台] 端口 {}~{} 均被占用, 本地控制台未启动".format(_CONSOLE_PORT_BASE, port))
         return
+    _g_console_port[0] = port   # 实际端口: 可选 UI 模块(UIMain --port)按此连接
     threading.Thread(target=srv.serve_forever, daemon=True, name='LocalConsole').start()
     _log("[控制台] 已启动: http://127.0.0.1:{} (仅本机可访问, 可查看通知明细/管理设置)".format(port))
 
@@ -2507,6 +3300,8 @@ def _save_settings_json():
         _log("[设置] settings.json 写入失败: {}".format(e))
 
 
+_AUTOSTART_TASK_NAME = "SevenEndPointSecurity"
+# 兼容迁移: 老版本写在这个 HKCU Run 值上, 切任务计划后必须清掉, 避免双实例
 _AUTOSTART_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 _AUTOSTART_VALUE_NAME = "SevenEndPointSecurity"
 
@@ -2516,26 +3311,78 @@ def _autostart_command():
         return '"{}"'.format(sys.executable)
     return '"{}" "{}"'.format(sys.executable, os.path.abspath(__file__))
 
-def _apply_autostart(enabled):
-    """应用 autostart_enabled 设置: 写/删 HKCU Run 键。返回是否生效。"""
+def _autostart_schtasks(args):
+    """调用 schtasks, 返回 (returncode, 合并输出)。不弹黑框。"""
+    import subprocess
+    try:
+        p = subprocess.run(["schtasks"] + list(args),
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           timeout=20,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        out = (p.stdout or b'').decode('utf-8', 'replace').strip()
+        return p.returncode, out
+    except Exception as e:
+        return -1, str(e)
+
+def _is_self_autostart_cmd(detail, proc_path):
+    """精确识别本程序自己构造的自启动 schtasks 命令行。
+    只豁免与我们构造的命令完全一致的事件, 其他同名/伪装任务照常拦截。"""
+    if not detail or os.path.basename(proc_path or '').lower() != 'schtasks.exe':
+        return False
+    d = detail.lower()
+    if '/create' not in d or '/sc' not in d or 'onlogon' not in d:
+        return False
+    if '/tn' not in d or _AUTOSTART_TASK_NAME.lower() not in d:
+        return False
+    # /TR 必须是本程序自己的启动命令(含自身完整路径)
+    expected = _autostart_command().lower()
+    return bool(expected) and expected in d
+
+def _remove_legacy_run_key():
+    """迁移: 删除旧 HKCU Run 值, 防止注册表 + 任务计划双启动。"""
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _AUTOSTART_RUN_KEY, 0,
                             winreg.KEY_SET_VALUE | winreg.KEY_QUERY_VALUE) as k:
-            if enabled:
-                cmd = _autostart_command()
-                winreg.SetValueEx(k, _AUTOSTART_VALUE_NAME, 0, winreg.REG_SZ, cmd)
-                _log("[自启动] 已写入 HKCU Run: {} = {}".format(_AUTOSTART_VALUE_NAME, cmd))
-            else:
-                try:
-                    winreg.DeleteValue(k, _AUTOSTART_VALUE_NAME)
-                    _log("[自启动] 已移除 HKCU Run: {}".format(_AUTOSTART_VALUE_NAME))
-                except FileNotFoundError:
-                    pass
-        return True
+            try:
+                winreg.DeleteValue(k, _AUTOSTART_VALUE_NAME)
+                _log("[自启动] 已清理旧 HKCU Run 值(迁移到任务计划): {}".format(_AUTOSTART_VALUE_NAME))
+            except FileNotFoundError:
+                pass
     except Exception as e:
-        _log("[自启动] 设置失败: {}".format(e))
+        _log("[自启动] 清理旧 HKCU Run 值失败: {}".format(e))
+
+def _apply_autostart(enabled):
+    """应用 autostart_enabled 设置: 创建/删除登录时任务计划。返回是否生效。"""
+    if enabled:
+        tr = _autostart_command()   # 已带引号; subprocess 会正确转义 /TR
+        highest = ["/Create", "/SC", "ONLOGON", "/RL", "HIGHEST",
+                   "/TN", _AUTOSTART_TASK_NAME, "/TR", tr, "/F"]
+        plain = ["/Create", "/SC", "ONLOGON",
+                 "/TN", _AUTOSTART_TASK_NAME, "/TR", tr, "/F"]
+        rc, out = _autostart_schtasks(highest)
+        if rc != 0:
+            _log("[自启动] 最高权限任务创建失败, 降级普通权限: {}".format(out[:200]))
+            rc, out = _autostart_schtasks(plain)
+        if rc == 0:
+            _log("[自启动] 已创建任务计划(登录时): {} -> {}".format(_AUTOSTART_TASK_NAME, tr))
+            _remove_legacy_run_key()
+            return True
+        _log("[自启动] 任务计划创建失败: {}".format(out[:300]))
         return False
+
+    rc, out = _autostart_schtasks(["/Delete", "/TN", _AUTOSTART_TASK_NAME, "/F"])
+    _remove_legacy_run_key()
+    if rc == 0:
+        _log("[自启动] 已删除任务计划: {}".format(_AUTOSTART_TASK_NAME))
+        return True
+    low = out.lower()
+    if ("cannot find" in low or "not found" in low or "找不到" in out
+            or "不存在" in out):
+        _log("[自启动] 任务计划不存在, 视为已关闭")
+        return True
+    _log("[自启动] 任务计划删除失败: {}".format(out[:300]))
+    return False
 
 
 CONFIG = {
@@ -2602,6 +3449,335 @@ def _in_infrasonic_dir(path):
         p = os.path.normpath(str(path or '')).lower().replace('/', '\\')
         e = os.path.normpath(INFRASONIC_DIR).lower().replace('/', '\\')
         return p == e or p.startswith(e + '\\')
+    except Exception:
+        return False
+
+# ===== 可选 UI 模块(Infrasonic/UI/UIMain.exe): 存在则主程序启动时自动拉起, 托盘出现"打开主界面"; 不存在则无 UI =====
+# 主程序侧职责: ① 静态资源 /ui/* (UI 页面经 LocalHost 提供给 WebView, 同源无 CORS)
+#               ② UIMain 一次性 PID 注册 ③ 托盘"打开主界面"。其余操作全部由 UIMain 调 API。
+_UI_MODULE_DIR = os.path.join(INFRASONIC_DIR, 'UI')
+_UI_WINDOW_TITLE = 'SevenEndpoint UI'      # UIMain.py 的窗口标题(FindWindow 用)
+_UI_CORS_UA = 'SevenEndpointUI/'           # UIMain 内嵌 WebView2 的 UA 标记(后备 file:// 源时用)
+_g_console_port = [0]                      # 控制台实际端口(26080 起顺延)
+_g_ui_proc = None                          # 主程序拉起的 UIMain (Popen)
+_g_ui_reg = {'pid': 0, 'ts': 0.0}          # 已注册的 UIMain PID; 同一时刻只认一个存活实例
+_g_ui_token = [None]                       # 本次拉起 UIMain 下发的一次性注册令牌
+_g_ui_reg_lock = threading.Lock()
+_G_UI_JOB = [None]                         # UIMain 的 Job Object 句柄(KILL_ON_JOB_CLOSE)
+
+
+def _ui_job_close():
+    """显式关闭 Job 句柄: 实测父进程自然退出时 KILL_ON_JOB_CLOSE 可能不触发,
+    必须显式关闭才能终止 UI(含 WebView2 子进程)。atexit 覆盖正常退出;
+    被强杀时 OS 关闭句柄, KILL_ON_JOB_CLOSE 同样生效。"""
+    try:
+        if _G_UI_JOB[0]:
+            k32c = ctypes.WinDLL('kernel32', use_last_error=True)
+            k32c.CloseHandle.argtypes = [ctypes.c_void_p]
+            k32c.CloseHandle(_G_UI_JOB[0])
+            _G_UI_JOB[0] = None
+            _log('[UI模块] Job 句柄已关闭, UI 模块随之退出')
+    except Exception:
+        pass
+
+
+atexit.register(_ui_job_close)
+_g_ui_show_ts = [0.0]                      # 托盘"打开主界面" -> 经 /api/state 的 ui.show_ts 下发
+_UI_DLLS = []
+
+
+def _ui_main_exe():
+    """UI 模块入口: 仅认打包好的 Infrasonic\\UI\\UIMain.exe; 不存在返回空串(= 无 UI 模块)。"""
+    try:
+        exe = os.path.join(_UI_MODULE_DIR, 'UIMain.exe')
+        return exe if os.path.isfile(exe) else ''
+    except Exception:
+        return ''
+
+
+def _ui_dlls():
+    """本段专用 ctypes 句柄(独立 WinDLL 实例: 不改全局 windll 的 restype)。"""
+    if not _UI_DLLS:
+        k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        k32.OpenProcess.restype = ctypes.c_void_p
+        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k32.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, wintypes.DWORD,
+                                                   wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+        k32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        iph = ctypes.WinDLL('iphlpapi', use_last_error=True)
+        iph.GetExtendedTcpTable.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD),
+                                            wintypes.BOOL, wintypes.ULONG, ctypes.c_int,
+                                            wintypes.ULONG]
+        _UI_DLLS.extend([k32, iph])
+    return _UI_DLLS
+
+
+class _UiTcpRow(ctypes.Structure):
+    _fields_ = [('state', wintypes.DWORD), ('local_addr', wintypes.DWORD),
+                ('local_port', wintypes.DWORD), ('remote_addr', wintypes.DWORD),
+                ('remote_port', wintypes.DWORD), ('pid', wintypes.DWORD)]
+
+
+def _console_image_path(pid):
+    """进程映像路径(PROCESS_QUERY_LIMITED_INFORMATION); 失败返回空串。"""
+    try:
+        k32, _ = _ui_dlls()
+        h = k32.OpenProcess(0x1000, False, int(pid) & 0xFFFFFFFF)
+        if not h or h == ctypes.c_void_p(-1).value:
+            return ''
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            n = wintypes.DWORD(1024)
+            return buf.value if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) else ''
+        finally:
+            k32.CloseHandle(h)
+    except Exception:
+        return ''
+
+
+def _ui_pid_alive():
+    """已注册的 UIMain 进程是否仍存活(PID + 映像路径双校验, 防 PID 复用)。"""
+    try:
+        pid = int(_g_ui_reg['pid'] or 0)
+        exe = _ui_main_exe()
+        if pid <= 0 or not exe:
+            return False
+        k32, _ = _ui_dlls()
+        h = k32.OpenProcess(0x1000, False, pid)
+        if not h or h == ctypes.c_void_p(-1).value:
+            return False
+        try:
+            code = wintypes.DWORD(0)
+            if not k32.GetExitCodeProcess(h, ctypes.byref(code)) or code.value != 259:
+                return False
+        finally:
+            k32.CloseHandle(h)
+        return (os.path.normcase(os.path.normpath(_console_image_path(pid)))
+                == os.path.normcase(os.path.normpath(exe)))
+    except Exception:
+        return False
+
+
+def _console_peer_pid(remote_port):
+    """控制台连接的对端端口 -> 发起进程 PID(GetExtendedTcpTable)。0 = 查不到。"""
+    try:
+        import socket as _socket
+        _, iph = _ui_dlls()
+        size = wintypes.DWORD(0)
+        iph.GetExtendedTcpTable(None, ctypes.byref(size), False, 2, 5, 0)  # AF_INET, OWNER_PID_ALL
+        if not size.value:
+            return 0
+        buf = ctypes.create_string_buffer(size.value)
+        if iph.GetExtendedTcpTable(buf, ctypes.byref(size), False, 2, 5, 0) != 0:
+            return 0
+        num = ctypes.cast(buf, ctypes.POINTER(wintypes.DWORD))[0]
+        row_size = ctypes.sizeof(_UiTcpRow)
+        base = ctypes.addressof(buf) + ctypes.sizeof(wintypes.DWORD)
+        lport_want = int(_g_console_port[0])
+        for i in range(num):
+            row = _UiTcpRow.from_address(base + i * row_size)
+            if (_socket.ntohs(row.local_port & 0xFFFF) == lport_want
+                    and _socket.ntohs(row.remote_port & 0xFFFF) == int(remote_port)):
+                return int(row.pid)
+    except Exception:
+        pass
+    return 0
+
+
+def _ui_register_pid(handler):
+    """UIMain 一次性 PID 注册(POST /api/ui/register {"pid":N,"token":T}):
+    - token 必须等于本次 _ui_launch 下发的令牌(拉起时随机生成, 经 --token 传递);
+    - 已有存活的已注册 UIMain 时通道关闭, 其进程退出后重新开放(崩溃重拉可再注册)。
+    (早期版本用 TCP 表反查连接发起者 PID, 但注册连接关闭后表行消失/临时端口复用会
+     错配, 稳定性差, 已废弃; 静默拒绝, 不再向控制台刷日志。)"""
+    pid, token = 0, ''
+    try:
+        n = int(handler.headers.get('Content-Length') or 0)
+        data = json.loads(handler.rfile.read(n).decode('utf-8', errors='replace') or '{}')
+        if isinstance(data, dict):
+            pid = int(data.get('pid') or 0)
+            token = str(data.get('token') or '')
+    except Exception:
+        pid, token = 0, ''
+    ok, reason = False, ''
+    want = _g_ui_token[0]
+    with _g_ui_reg_lock:
+        if not want:
+            reason = 'no pending token'
+        elif pid <= 0:
+            reason = 'missing pid'
+        elif token != want:
+            reason = 'token mismatch'
+        elif _g_ui_reg['pid'] and _g_ui_reg['pid'] != pid and _ui_pid_alive():
+            reason = 'UI module pid {} already registered'.format(_g_ui_reg['pid'])
+        else:
+            ok = True
+    if ok:
+        if _g_ui_reg['pid'] != pid:
+            _log('[UI模块] PID 注册: UIMain pid={}'.format(pid))
+        _g_ui_reg['pid'] = pid
+        _g_ui_reg['ts'] = time.time()
+        return ({'ok': True, 'pid': pid}, 200)
+    return ({'ok': False, 'error': reason}, 403)
+
+
+def _console_ui_state():
+    """/api/state 的 ui 字段: 已注册 PID + 托盘"打开主界面"指令时间戳。"""
+    try:
+        return {'registered': int(_g_ui_reg['pid'] or 0),
+                'show_ts': round(_g_ui_show_ts[0], 3),
+                'module': bool(_ui_main_exe()), 'port': int(_g_console_port[0] or 0)}
+    except Exception:
+        return {'registered': 0, 'show_ts': 0, 'module': False, 'port': 0}
+
+
+def _ui_job_assign(proc):
+    """把 UIMain 进程绑进 Job Object(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE):
+    主程序退出/被杀时句柄关闭, UI 及其 WebView2 子进程自动随之退出, 不留残进程。"""
+    try:
+        import ctypes as _ct
+        from ctypes import wintypes as _wt
+        k32 = _ct.WinDLL('kernel32', use_last_error=True)
+        k32.CreateJobObjectW.restype = _ct.c_void_p
+        k32.CreateJobObjectW.argtypes = [_ct.c_void_p, _wt.LPCWSTR]
+        k32.SetInformationJobObject.argtypes = [_ct.c_void_p, ctypes.c_int, ctypes.c_void_p, _wt.DWORD]
+        k32.AssignProcessToJobObject.argtypes = [_ct.c_void_p, _ct.c_void_p]
+
+        class _IO(_ct.Structure):
+            _fields_ = [(n, _ct.c_ulonglong) for n in
+                        ('ReadOperation', 'WriteOperation', 'OtherOperation',
+                         'ReadTransferCount', 'WriteTransferCount', 'OtherTransferCount')]
+
+        class _Basic(_ct.Structure):
+            _fields_ = [('PerProcessUserTimeLimit', _ct.c_longlong),
+                        ('PerJobUserTimeLimit', _ct.c_longlong),
+                        ('LimitFlags', _wt.DWORD),
+                        ('MinimumWorkingSetSize', _ct.c_size_t),
+                        ('MaximumWorkingSetSize', _ct.c_size_t),
+                        ('ActiveProcessLimit', _wt.DWORD),
+                        ('Affinity', _ct.POINTER(_ct.c_ulong)),
+                        ('PriorityClass', _wt.DWORD),
+                        ('UIRestrictionsClass', _wt.DWORD)]
+
+        class _Ext(_ct.Structure):
+            _fields_ = [('Basic', _Basic), ('Io', _IO),
+                        ('ProcessMemoryLimit', _ct.c_size_t),
+                        ('JobMemoryLimit', _ct.c_size_t),
+                        ('PeakProcessMemoryUsed', _ct.c_size_t),
+                        ('PeakJobMemoryUsed', _ct.c_size_t)]
+
+        job = k32.CreateJobObjectW(None, None)
+        if not job:
+            raise OSError('CreateJobObjectW failed')
+        info = _Ext()
+        info.Basic.LimitFlags = 0x2000          # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
+            raise OSError('SetInformationJobObject failed')
+        if not k32.AssignProcessToJobObject(job, int(proc._handle)):
+            raise OSError('AssignProcessToJobObject failed')
+        _G_UI_JOB[0] = job                      # hold the handle for our lifetime
+        _log('[UI模块] UIMain(pid={}) 已绑定 Job Object, 随主程序退出自动退出'.format(proc.pid))
+    except Exception as e:
+        _log('[UI模块] Job 绑定失败(不影响 UI 运行): {}'.format(e))
+
+
+def _ui_launch():
+    """拉起可选 UI 模块(存在时)。True=已拉起或已存活; False=无模块/失败。"""
+    global _g_ui_proc
+    exe, port = _ui_main_exe(), int(_g_console_port[0])
+    if not exe or not port:
+        return False
+    if _ui_pid_alive():
+        return True
+    try:
+        _si = subprocess.STARTUPINFO()
+        _si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        _si.wShowWindow = 1                      # SW_SHOWNORMAL: 启动即显示主界面
+        import secrets
+        _g_ui_token[0] = secrets.token_hex(16)
+        _cmd = [exe, '--port', str(port), '--token', _g_ui_token[0]]
+        _g_ui_proc = subprocess.Popen(_cmd, cwd=_UI_MODULE_DIR,
+                                      close_fds=True, startupinfo=_si)
+        _ui_job_assign(_g_ui_proc)
+        _log('[UI模块] 已自动拉起 UIMain (pid {}, 控制台端口 {})'.format(_g_ui_proc.pid, port))
+        return True
+    except Exception as e:
+        _log('[UI模块] 拉起 UIMain 失败: {}'.format(e))
+        return False
+
+
+def _ui_bring_front():
+    """托盘"打开主界面"的前台兜底: 把 UIMain 顶层窗口拉到前台(校验窗口属于已注册 PID)。"""
+    try:
+        pid_want = int(_g_ui_reg['pid'] or 0)
+        if pid_want <= 0:
+            return
+        u32 = ctypes.WinDLL('user32', use_last_error=True)
+        u32.FindWindowW.restype = ctypes.c_void_p
+        u32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+        u32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
+        u32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        u32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+        u32.IsIconic.argtypes = [ctypes.c_void_p]
+        hwnd = u32.FindWindowW(None, _UI_WINDOW_TITLE)
+        if hwnd:
+            pid = wintypes.DWORD(0)
+            u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == pid_want:
+                if u32.IsIconic(hwnd):
+                    u32.ShowWindow(hwnd, 9)      # SW_RESTORE
+                u32.SetForegroundWindow(hwnd)
+    except Exception as e:
+        _log('[UI模块] 前台切换失败: {}'.format(e))
+
+
+def _tray_open_ui():
+    """托盘"打开主界面": 拉起/唤醒 UIMain -> 经 /api/state 下发 show 指令 -> 前台切换。"""
+    try:
+        if not _ui_launch():
+            _notify('SevenEndpointSecurity', 'UI module is not installed (Infrasonic\\UI\\UIMain.exe)')
+            return
+        _g_ui_show_ts[0] = time.time()
+        pid = int(_g_ui_reg['pid'] or 0)
+        if pid > 0:
+            try:
+                ctypes.windll.user32.AllowSetForegroundWindow(pid)
+            except Exception:
+                pass
+        QTimer.singleShot(250, _ui_bring_front)
+    except Exception as e:
+        _log('[托盘] 打开主界面失败: {}'.format(e))
+
+
+_SANDBOX_CRITICAL_NAMES = {
+    'sandboxierpcss.exe', 'sandboxiedcomlaunch.exe', 'sandman.exe',
+    'sandboxie.exe', 'sbiesvc.exe', 'sbiectrl.exe', 'start.exe',
+    'sandboxiedcomlaunch.exe', 'sandboxierpcss.exe'}
+
+def _is_sandboxie_critical(path):
+    """Sandboxie 沙箱基础设施(服务/界面/调用器): 主防永远豁免, 绝不终止/打标签。
+    服务被杀 -> SBIE2204 '无法启动沙箱服务 RpcSs' -> 虚拟化整条链路失效。"""
+    try:
+        p = os.path.normpath(str(path or '')).lower().replace('/', '\\')
+        n = os.path.basename(p)
+        if n in _SANDBOX_CRITICAL_NAMES:
+            return True
+        # Sandboxie 安装目录(PSLS/Sandboxie、Program Files/Sandboxie-Plus 等)整目录豁免
+        return ('\\sandboxie\\' in p or '\\sandboxie-plus\\' in p)
+    except Exception:
+        return False
+
+_SANDBOX_BOX_ROOT = 'c:\\sandbox\\'
+
+def _is_boxed_path(path):
+    """Sandboxie 盒子文件区(C:\\Sandbox\\<user>\\<box>\\...)内的进程: 已虚拟化实例, 全线豁免。
+    PID 上报(19777)有 15s 窗口与竞态, 盒子内安装器派生的子进程(如 PYAS.exe)拿不到豁免,
+    会被当新进程扫描/快速拦截 -> 杀盒子内进程触发 RpcSs/DcomLaunch 重生连坐循环 -> SbieSvc 卡死。
+    按路径判定覆盖所有未上报的盒子内进程(2026-11-28 07:47 屠杀事故根因)。"""
+    try:
+        p = os.path.normpath(str(path or '')).lower().replace('/', '\\')
+        return p.startswith(_SANDBOX_BOX_ROOT)
     except Exception:
         return False
 
@@ -3624,7 +4800,13 @@ def _is_root_dir_path(file_path):
         return False
 
 def is_system_path(file_path):
-    norm = os.path.normpath(file_path).lower().replace('\\', '/')
+    # Win32 扩展路径前缀必须先剥掉, 否则 \\?\C:\Windows\... 不被识别为系统路径
+    norm = str(file_path or '').replace('/', '\\')
+    if norm.upper().startswith('\\\\?\\UNC\\'):
+        norm = '\\\\' + norm[8:]
+    elif norm.upper().startswith('\\\\?\\'):
+        norm = norm[4:]
+    norm = os.path.normpath(norm).lower().replace('\\', '/')
     if norm.find('/windows/') <= 4 and '/windows/' in norm:
         return True
     if norm.find('/$windows.~bt/') <= 4 and '/$windows.~bt/' in norm:
@@ -4440,6 +5622,7 @@ g_settings = {
     "edr_protect": True,            # 行为EDR评分(进程落地文件+偏僻位置加分,≥70终止进程链)
     "dll_sideload_protect": True,   # DLL侧载/内存注入拦截(系统进程加载非系统未签名DLL)
     "etw_telemetry": True,          # 遥测拦截(端点规则):默认启动,轻量轮询采集+按Rules端点规则拦截(命中即拦)
+    "policy_autorepair": True,      # 策略自动修复: 解除 CMD/任务管理器/注册表工具禁用并修复安全选项键(初次使用备份+MD5)
     "wsc_takeover": True,           # 安全中心接管: 全自动, 启动即向WSC注册本产品接管Defender(无UI开关)
     "DefenseMode": False,           # DefenseMode: True时不做进程扫描/进程拦截(放行所有进程), 保留主动防御+文件防护(落盘/注册表等照常拦)
     "scan_model": "seven-v3-flash", # 扫描模型默认: seven-v3-flash|tanka2|xdows-flash|xdows-standard|xdows-pro|xdows-adaptive|seven —— DefenseMode开关均使用
@@ -5719,12 +6902,15 @@ class SettingsPage(ScrollPage):
             ("menu_scan", "右键菜单扫描", "在文件右键菜单中加入扫描选项", "list"),
             ("etw_telemetry", "遥测拦截（端点规则）", "轻量行为遥测按Rules端点规则拦截（进程走快速通道+轮询兜底，网络/注册表轮询，无ETW会话近零CPU）", "network"),
             ("privacy_enabled", "隐私保护", "不上报任何文件信息", "shield_check"),
+            ("policy_autorepair", "策略自动修复", "解除 CMD/任务管理器/注册表工具禁用并修复安全选项注册表键（初次使用自动备份+MD5 校验）", "shield"),
         ]
         self._toggle_widgets = {}
         for key, title, desc, icon in settings_list:
             _init_on = key in ("realtime_protect", "process_protect", "cloud_scan", "file_protect", "file_modify_monitor")
             if key == "etw_telemetry":
                 _init_on = bool(g_settings.get("etw_telemetry", False))
+            if key == "policy_autorepair":
+                _init_on = bool(g_settings.get("policy_autorepair", True))
             item = ListWidgetItem(title, desc, show_toggle=True, toggle_checked=_init_on, icon_key=icon)
             item.toggle.toggled.connect(lambda c, k=key: self._on_toggle(k, c))
             self._toggle_widgets[key] = item
@@ -6973,7 +8159,7 @@ class FileMonitor:
                         _qdest = _quarantine_file(_bp, 'System DLL Sideload Replica')
                         if _qdest:
                             _log(f"[拦截-DLL] 侧载副本已隔离: {_bp}")
-                            _notify("Threat Quarantined", "Threat Quarantined {}".format(os.path.basename(_bp)),
+                            _notify("Threat Alert", "Threat Alert {}".format(os.path.basename(_bp)),
                                     pid=_bpid, name=_bname or os.path.basename(_bp), path=_bp)
                         else:
                             try:
@@ -7052,7 +8238,7 @@ class FileMonitor:
             _record_interception('文件防护(勒索)', proc_name or 'Unknown.exe', proc_path or '',
                                  threat_type='Ransomware', action='blocked',
                                  extra='PID:{} 操作{}次(创建{} 删除{} 修改{} 重命名{})'.format(proc_pid, count, creates, deletes, modifies, renames))
-            _notify("Ransomware Blocked", "Ransomware Blocked {}".format(proc_name or 'Unknown.exe'),
+            _notify("Threat Alert", "Threat Alert {}".format(proc_name or 'Unknown.exe'),
                     pid=proc_pid, name=proc_name or 'Unknown.exe', path=proc_path)
             # 自动回滚全部操作 + 终止整条进程链
             threading.Thread(target=self._do_rollback_and_terminate,
@@ -7270,20 +8456,39 @@ class LightTelemetryMonitor:
 
     def _load_rules(self):
         white, match = [], []
-        rules_dir = os.path.join(BASE_DIR, 'Rules')
-        try:
-            files = [f for f in os.listdir(rules_dir) if f.lower().endswith('.json')] if os.path.isdir(rules_dir) else []
-        except Exception:
-            files = []
-        for fn in sorted(files):
+        # 双目录: BASE_DIR/Rules(端点规则) + BASE_DIR/SevenAgent/Rules(Elastic 迁移规则, 只加不减)
+        files = []
+        for d in (os.path.join(BASE_DIR, 'Rules'),
+                  os.path.join(BASE_DIR, 'SevenAgent', 'Rules')):
             try:
-                with open(os.path.join(rules_dir, fn), 'r', encoding='utf-8') as f:
+                files += [os.path.join(d, f) for f in os.listdir(d) if f.lower().endswith('.json')] if os.path.isdir(d) else []
+            except Exception:
+                continue
+        foreign = {}          # 其他引擎 schema 文件 -> (类型, 条数): 各有专属加载器, 本通道按文件整跳
+        unconstrained = []    # 真·无约束端点规则(写坏的), 拒载防全匹配误杀 —— 合并为一条告警
+        for fp in sorted(files):
+            fn = os.path.basename(fp)
+            try:
+                with open(fp, 'r', encoding='utf-8') as f:
                     data = json.load(f)
             except Exception as e:
                 _log(f"[遥测拦截] 规则加载失败 {fn}: {e}")
                 _etw_log("RULE LOAD FAIL {}: {}".format(fn, e))
                 continue
-            for r in data.get('rules', []):
+            rules = data.get('rules', [])
+            # 文件级 schema 识别(2026-12-02, 用户"应该优化而不是跳过"): SevenAgent cmd 包
+            # (kind 单数+patterns)与 IOA 关联(signals/window/points)由各自专属加载器消费,
+            # 本通道整文件跳过并合并为一条汇总日志 —— 不再逐条刷"跳过"误导排查;
+            # 防误杀闸门语义不变: 无约束规则绝不载入(全匹配规则叠加命中即拦=全盘误杀事故根因)。
+            if isinstance(rules, list) and rules and isinstance(rules[0], dict):
+                r0 = rules[0]
+                if 'kind' in r0:
+                    foreign[fn] = ('SevenAgent cmd', len(rules))
+                    continue
+                if 'signals' in r0 or 'window' in r0 or 'points' in r0:
+                    foreign[fn] = ('IOA', len(rules))
+                    continue
+            for r in rules:
                 try:
                     rule = self._Rule()
                     rule.id = r.get('id', fn)
@@ -7304,17 +8509,19 @@ class LightTelemetryMonitor:
                             continue
                         rule.kinds = sup
                     # 防误杀关键: 无任何匹配约束的"全匹配规则"一律拒载。
-                    # Rules/IOA-*.json 是IOA动态行为关联引擎的另一种schema(signals/window/
-                    # points, 由[IOA]加载器单独消费), 没有 kinds/glob/contains 字段 ——
-                    # 若当端点规则载入会匹配一切事件, 叠加命中即拦就是全盘误杀
-                    # (ipconfig/tasklist/conhost/python被连环拦截的事故根因)。
                     if not (rule.kinds or rule.globs or rule.proc_globs
                             or rule.contains or rule.detail_contains):
-                        _log(f"[遥测拦截] 跳过无约束规则(非端点规则schema): {fn}")
+                        if fn not in unconstrained:
+                            unconstrained.append(fn)
                         continue
                     (white if rule.action == 'allow' else match).append(rule)
                 except Exception:
                     continue
+        if foreign:
+            _log("[遥测拦截] {} 个文件为其他引擎规则, 已由专属加载器消费, 本通道跳过: {}".format(
+                len(foreign), '; '.join('{}({} {}条)'.format(fn, t, n) for fn, (t, n) in foreign.items())))
+        if unconstrained:
+            _log("[遥测拦截] 无约束端点规则已拒载(防全匹配误杀): {}".format(', '.join(unconstrained)))
         return white, match
 
     @staticmethod
@@ -7799,6 +9006,7 @@ class LightTelemetryMonitor:
                         self._dispatch('registrydelete', 0, 0, k, '', '删除: {}'.format(k))
                 prev = cur
                 self._hosts_check()
+                self._policy_repair_once()
                 _n_save += 1
                 if _n_save % 5 == 1:   # ~45s 存一次干净基线(回滚成功后的状态)
                     self._baseline_save(prev, self._hosts_last)
@@ -7812,7 +9020,7 @@ class LightTelemetryMonitor:
     _REG_REVERT_GOOD_DATA = ('program files', '\\windows\\')
 
     def _reg_tamper_block(self, k, old_v, new_v):
-        """持久化/防规避键篡改 -> 还原 + Threat Blocked 告警。返回 True=已处置。
+        """持久化/防规避键篡改 -> 还原 + Threat Alert 告警。返回 True=已处置。
         误报控制: 数据指向 Program Files/Windows 的合法自启不回滚。"""
         try:
             if not k:
@@ -7896,9 +9104,132 @@ class LightTelemetryMonitor:
             _record_interception('主防-注册表回滚', leaf, k, threat_type='registry_persistence',
                                  confidence=85, engine='主防轮询', action='terminated',
                                  extra='{} old={} new={}'.format(action_desc, str(old_v)[:60], str(new_v)[:60]))
-            _notify("Threat Blocked", "Threat Blocked Registry Tamper: {}".format(leaf))
+            _notify("Threat Alert", "Threat Alert {}".format(leaf))
         except Exception:
             pass
+
+    # ---- 策略自动修复(11-25): 解除禁用 CMD/任务管理器/注册表工具, 修复安全选项注册表键 ----
+    # 初次使用备份: 全部策略键现状快照 -> policy_backup.json, 文件字节 MD5 -> policy_backup.md5;
+    # 每轮校验备份完整性(被删/被改即重建); 修复动作: 禁用型值发现即删(未配置=未禁用), EnableLUA 强制回 1(UAC, 重启生效)。
+    _POLICY_KEYS = (
+        ('HKCU', r'SOFTWARE\Policies\Microsoft\Windows\System', 'DisableCMD', 'del'),
+        ('HKLM', r'SOFTWARE\Policies\Microsoft\Windows\System', 'DisableCMD', 'del'),
+        ('HKCU', r'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', 'DisableTaskMgr', 'del'),
+        ('HKLM', r'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', 'DisableTaskMgr', 'del'),
+        ('HKCU', r'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', 'DisableRegistryTools', 'del'),
+        ('HKLM', r'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', 'DisableRegistryTools', 'del'),
+        ('HKCU', r'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer', 'DisallowRun', 'del'),
+        ('HKLM', r'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', 'EnableLUA', 'set:1'),
+    )
+    _POLICY_BACKUP_PATH = os.path.join(BASE_DIR, 'policy_backup.json')
+    _POLICY_MD5_PATH = os.path.join(BASE_DIR, 'policy_backup.md5')
+    _policy_fail_logged = set()   # 类级: 每个键每会话只记一次失败, 防刷日志
+
+    def _policy_snapshot_data(self):
+        """初次使用备份: 快照全部策略键现状(type+data), 原始禁用值也留存作证据。"""
+        import winreg
+        hives = {'HKLM': winreg.HKEY_LOCAL_MACHINE, 'HKCU': winreg.HKEY_CURRENT_USER}
+        items = {}
+        for hname, sub, vn, act in self._POLICY_KEYS:
+            key = '{}\\{}\\{}'.format(hname, sub, vn)
+            try:
+                k = winreg.OpenKey(hives[hname], sub, 0, winreg.KEY_READ | 0x0200)
+                try:
+                    vd, vt = winreg.QueryValueEx(k, vn)
+                    if isinstance(vd, bytes):
+                        vd = vd.hex()[:200]
+                    items[key] = {'exists': True, 'type': int(vt), 'data': str(vd)[:200]}
+                finally:
+                    winreg.CloseKey(k)
+            except Exception:
+                items[key] = {'exists': False, 'type': 0, 'data': ''}
+        return items
+
+    def _policy_backup_ensure(self):
+        """初次使用: 写备份+MD5; 之后每轮校验 MD5 完整性, 缺失/被篡改即重建。"""
+        import hashlib
+        try:
+            if os.path.exists(self._POLICY_BACKUP_PATH):
+                with open(self._POLICY_BACKUP_PATH, 'rb') as f:
+                    data = f.read()
+                md5 = hashlib.md5(data).hexdigest()
+                saved = ''
+                try:
+                    with open(self._POLICY_MD5_PATH, 'r', encoding='utf-8') as f:
+                        saved = f.read().strip().split()[0].lower()
+                except Exception:
+                    pass
+                if saved and saved == md5:
+                    return True
+                if saved:
+                    _log("[PolicyRepair] 备份完整性异常(MD5 不符)已重建: {} != {}".format(saved, md5))
+            items = self._policy_snapshot_data()
+            blob = json.dumps({'ts': time.time(), 'items': items},
+                              ensure_ascii=False, sort_keys=True).encode('utf-8')
+            with open(self._POLICY_BACKUP_PATH, 'wb') as f:
+                f.write(blob)
+            with open(self._POLICY_MD5_PATH, 'w', encoding='utf-8') as f:
+                f.write(hashlib.md5(blob).hexdigest())
+            _log("[PolicyRepair] 策略键备份已写入(初次使用/重建): {} 项 -> {}".format(
+                len(items), self._POLICY_BACKUP_PATH))
+            return True
+        except Exception as e:
+            _log("[PolicyRepair] 备份失败: {}".format(e))
+            return False
+
+    def _policy_report(self, key, value_name, old_v):
+        """修复成功: 日志 + 拦截记录(策略自动修复) + Threat Alert 通知。"""
+        try:
+            _log("[PolicyRepair] 已修复: {} (原值: {})".format(key, str(old_v)[:60]))
+            _record_interception('策略自动修复', value_name, key,
+                                 threat_type='Security Policy Tamper',
+                                 confidence=85, engine='PolicyRepair', action='terminated',
+                                 extra='repaired, original={}'.format(str(old_v)[:60]))
+            _notify("Threat Alert", "Threat Alert {}".format(value_name))
+        except Exception:
+            pass
+
+    def _policy_repair_once(self):
+        """安全选项键修复(一轮): 禁用型值发现即删, EnableLUA 强制回 1。由 _reg_loop 9s 轮询驱动。"""
+        try:
+            if not bool(g_settings.get('policy_autorepair', True)):
+                return
+            self._policy_backup_ensure()
+            import winreg
+            hives = {'HKLM': winreg.HKEY_LOCAL_MACHINE, 'HKCU': winreg.HKEY_CURRENT_USER}
+            for hname, sub, vn, act in self._POLICY_KEYS:
+                try:
+                    k = winreg.OpenKey(hives[hname], sub, 0, winreg.KEY_READ | 0x0200)
+                    try:
+                        cur = winreg.QueryValueEx(k, vn)
+                    finally:
+                        winreg.CloseKey(k)
+                except Exception:
+                    continue   # 键/值不存在 = 未禁用, 跳过
+                key_full = '{}\\{}\\{}'.format(hname, sub, vn)
+                try:
+                    if act == 'del':
+                        k2 = winreg.OpenKey(hives[hname], sub, 0, winreg.KEY_SET_VALUE | 0x0200)
+                        try:
+                            winreg.DeleteValue(k2, vn)
+                        finally:
+                            winreg.CloseKey(k2)
+                    else:   # set:N -> REG_DWORD 写回
+                        want = int(act.split(':', 1)[1])
+                        if isinstance(cur[0], int) and int(cur[0]) == want:
+                            continue
+                        k2 = winreg.CreateKeyEx(hives[hname], sub, 0, winreg.KEY_SET_VALUE | 0x0200)
+                        try:
+                            winreg.SetValueEx(k2, vn, 0, winreg.REG_DWORD, want)
+                        finally:
+                            winreg.CloseKey(k2)
+                    self._policy_report(key_full, vn, cur[0])
+                except Exception as e:
+                    if vn not in self._policy_fail_logged:
+                        self._policy_fail_logged.add(vn)
+                        _log("[PolicyRepair] {} 修复失败(需管理员?): {}".format(vn, e))
+        except Exception as e:
+            _log("[PolicyRepair] 异常: {}".format(e))
 
     # ---- hosts 完整性监测(篡改即回滚新增行 + 告警) ----
     _HOSTS_PATH = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'),
@@ -7952,7 +9283,7 @@ class LightTelemetryMonitor:
                                          threat_type='hosts_tamper', confidence=90,
                                          engine='主防轮询', action='terminated',
                                          extra='; '.join(a[:80] for a in added)[:200])
-                    _notify("Threat Blocked", "Threat Blocked Hosts Tamper ({} lines reverted)".format(len(added)))
+                    _notify("Threat Alert", "Threat Alert hosts ({} 行已回滚)".format(len(added)))
                 except Exception as e:
                     _log("[主防-hosts] 回滚失败: {}".format(e))
             elif removed:
@@ -7995,7 +9326,7 @@ class LightTelemetryMonitor:
                                  threat_type='hosts_bloat', confidence=95,
                                  engine='主防轮询', action='terminated',
                                  extra='bloat repaired: {} -> {} bytes, {} real entries kept'.format(sz, new_sz, len(real)))
-            _notify("Threat Blocked", "Hosts bloat auto-repaired ({} -> {} bytes)".format(sz, new_sz))
+            _notify("Threat Alert", "Threat Alert hosts ({} -> {} 字节)".format(sz, new_sz))
         except Exception:
             pass
 
@@ -8107,6 +9438,10 @@ class LightTelemetryMonitor:
           schtasks 建的任务删除; Run键/Defender排除项由注册表轮询回滚兜底。"""
         try:
             if pid <= 0:
+                return
+            # 自身自启动命令精确豁免: 只放行本程序构造的 schtasks 命令行。
+            # 否则 DefenseMode 开启时主防补救会删掉自己的自启动任务。
+            if _is_self_autostart_cmd(detail, proc_path):
                 return
             dm = bool(g_settings.get('DefenseMode', False))
             pp = (proc_path or '')
@@ -8265,7 +9600,7 @@ class LightTelemetryMonitor:
     def _show_alert(self, pid, name, path, score, reasons, done_event):
         """托盘模式:遥测拦截通知(与主防拦截一致), 拦截动作已在 _handle_alert 完成。"""
         try:
-            _notify("Threat Blocked", "Threat Blocked {}".format(name or 'Unknown.exe'),
+            _notify("Threat Alert", "Threat Alert {}".format(name or 'Unknown.exe'),
                     pid=pid, name=name or 'Unknown.exe', path=path)
             _edr_report_chain(pid, name or 'Unknown.exe', path or '',
                               [('Telemetry rule hit', int(score or 0))] + [
@@ -8557,7 +9892,7 @@ class MemoryGuard:
                                        'Handle to {} with VM access 0x{:x} (credential access)'.format(tname, acc))
                         _endpoint_log("LSASS-ACCESS owner={}({}) -> {}({}) acc=0x{:x}".format(
                             oname, pid, tname, tpid, acc))
-                        _notify("Threat Blocked", "Threat Blocked {}".format(oname or 'Unknown.exe'),
+                        _notify("Threat Alert", "Threat Alert {}".format(oname or 'Unknown.exe'),
                                 pid=pid, name=oname or 'Unknown.exe')
                 # ---- 跨进程内存写入/远程线程 ----
                 elif (acc & (self._VM_WRITE | self._CREATE_THREAD)) and tname and \
@@ -8806,10 +10141,10 @@ class MBRGuard:
         try:
             _name = _mbr_suspect_name()
             if restored:
-                _notify("Threat Blocked", "Threat Blocked {}, Rolled back the MBR operation".format(_name),
+                _notify("Threat Alert", "Threat Alert {}, MBR 操作已回滚".format(_name),
                         name=_name)
             else:
-                _notify("Threat Blocked", "Threat Blocked {}, MBR rollback failed (admin required)".format(_name),
+                _notify("Threat Alert", "Threat Alert {}, MBR 回滚失败(需要管理员)".format(_name),
                         name=_name)
         except Exception:
             pass
@@ -8861,6 +10196,14 @@ class RealtimeMonitor:
         self._user_allowed = {}  # 用户在扫描弹窗放行的路径 -> 时间(会话内信任1小时)
         self._spawn_queue = queue.Queue()  # 专门Worker: 主循环只投递, 开线程由其统一负责
         self._proc_sem = threading.BoundedSemaphore(64)  # 处理线程并发上限(fork炸弹背压)
+        # 沙箱豁免 (2026-11-28): SevenSandbox 调用器把沙箱内进程 PID 上报到 127.0.0.1:19777,
+        # 主防收集后全线豁免 —— 沙箱内是"已被虚拟化运行"的实例, 主防不得击杀(否则沙箱和主防互杀)
+        self._sandbox_pids = {}  # pid -> 登记时间
+        self._sandbox_pids_lock = threading.Lock()
+        self._sandbox_listen_port = 19777  # SevenSandbox 默认上报端口(未用 -p 覆盖)
+        self._virtualized_paths = set()  # 已虚拟化运行的文件路径(lower)
+        self._vz_sessions = {}  # path_lower -> {'pids':set, 't':启动时间}: 沙箱实例会话(PID全退出->解除豁免)
+        self._vz_sessions_lock = threading.Lock()
         self._init_native()
         self._seed_known_processes()
 
@@ -9060,32 +10403,32 @@ class RealtimeMonitor:
         'reg.exe', 'regedit.exe', 'taskkill.exe', 'diskpart.exe',
         'dism.exe', 'bcdedit.exe', 'bcdboot.exe', 'vssadmin.exe',
         'wbadmin.exe', 'fsutil.exe', 'format.com', 'cipher.exe',
-        'takeown.exe', 'icacls.exe', 'netsh.exe', 'sc.exe',
-        'schtasks.exe', 'at.exe', 'regsvr32.exe', 'rundll32.exe',
+        'takeown.exe', 'icacls.exe', 'netsh.exe',
+        'at.exe', 'regsvr32.exe', 'rundll32.exe',
         'mshta.exe', 'certutil.exe', 'bitsadmin.exe', 'wmic.exe',
         'shutdown.exe', 'attrib.exe', 'erase.exe',
-    }
+    }  # sc.exe/schtasks.exe 为系统合法管理工具, 不再列入终止判定(一直误报)
 
     _DANGEROUS_CMDS = [
         'taskkill', 'reg ', 'reg.exe', 'dism', 'bcdedit', 'bcdboot',
         'efi', 'diskpart', 'clean', 'del ', 'del/', 'rmdir', 'rd ',
         'rd/', 'remove-item', 'ri ', 'erase', 'format', 'cipher /w',
         'cipher/w', 'vssadmin', 'wbadmin', 'fsutil', 'takeown',
-        'icacls', 'attrib', 'netsh', 'sc ', 'sc.exe', 'schtasks',
+        'icacls', 'attrib', 'netsh',
         'at ', 'crontab', 'regsvr32', 'rundll32', 'mshta', 'certutil',
         'bitsadmin', 'wmic', 'shutdown', 'reg add', 'reg delete',
         'reg import', 'reg load', 'reg restore', 'reg save',
-    ]
+    ]  # 同上: sc/schtasks 命令行不再触发终止判定
+
     _DANGEROUS_PATTERNS = [
         'registry', 'autorun', 'startup', 'currentversion\\run',
         'currentversion/run', 'hklm', 'hkcu', 'hkey_',
-        'schtask', 'schedule', 'task scheduler', 'at /',
         'inject', 'reflective', 'assembly::load', 'iex(',
         'invoke-expression', 'downloadstring', 'downloadfile',
         'start-process', 'hidden', '-enc ', '-encodedcommand',
         '-e ', '-w hidden', 'bypass', 'noprofile', 'exec',
         'frombase64string', ' decompress', 'gzstream', 'deflate',
-    ]
+    ]  # schtask/schedule/task scheduler/at 模式一并移除, 同为误报源
 
     # 命令行/注册表/组策略/PowerShell/系统工具 → 行为链分类
     _OP_CATEGORY = {
@@ -9277,6 +10620,58 @@ class RealtimeMonitor:
         except:
             pass
 
+    def _pid_in_snapshot(self, pid):
+        """进程是否还在系统快照里 (OpenProcess 对沙箱内进程会返回 err87, 用 Toolhelp 判定)。"""
+        try:
+            pid = int(pid)
+            snap = self._k32.CreateToolhelp32Snapshot(0x2, 0)
+            if not snap or snap == ctypes.c_void_p(-1).value:
+                return True  # 快照失败: 保守当活着, 不误解除豁免
+            class _PE(ctypes.Structure):
+                _fields_ = [("dwSize", ctypes.c_uint32), ("cntUsage", ctypes.c_uint32),
+                            ("th32ProcessID", ctypes.c_uint32), ("th32DefaultHeapID", ctypes.c_size_t),
+                            ("th32ModuleID", ctypes.c_uint32), ("cntThreads", ctypes.c_uint32),
+                            ("th32ParentProcessID", ctypes.c_uint32), ("pcPriClassBase", ctypes.c_int32),
+                            ("dwFlags", ctypes.c_uint32), ("szExeFile", ctypes.c_wchar * 260)]
+            pe = _PE()
+            pe.dwSize = ctypes.sizeof(pe)
+            found = False
+            try:
+                ok = self._k32.Process32FirstW(ctypes.c_void_p(snap), ctypes.byref(pe))
+                while ok:
+                    if pe.th32ProcessID == pid:
+                        found = True
+                        break
+                    ok = self._k32.Process32NextW(ctypes.c_void_p(snap), ctypes.byref(pe))
+            finally:
+                self._k32.CloseHandle(ctypes.c_void_p(snap))
+            return found
+        except Exception:
+            return True  # 异常保守当活着
+
+    def _vz_session_watch_loop(self):
+        """虚拟化会话守护: session 里全部沙箱 PID 退出 -> 解除该路径豁免+拦截+扫描去重,
+        下次运行重新评分虚拟化 (2026-11-28 用户要求: 沙箱PID退出后再启动再次沙箱)。"""
+        while not self._stop_flag.is_set():
+            try:
+                with self._vz_sessions_lock:
+                    done = [p for p, s in self._vz_sessions.items()
+                            if s.get('pids') and not any(self._pid_in_snapshot(q) for q in s['pids'])]
+                    for p in done:
+                        self._vz_sessions.pop(p, None)
+                for p in done:
+                    with self._terminated_lock:
+                        self._virtualized_paths.discard(p)
+                        self._terminated_paths.pop(p, None)
+                    with self._dedup_lock:
+                        # _recent_scanned 的键是原始大小写路径, session 键是 lower; 全量匹配清除
+                        for _sk in [k for k in self._recent_scanned if str(k).lower() == p]:
+                            self._recent_scanned.pop(_sk, None)
+                    _log("[虚拟化] 沙箱实例已全部退出, 解除 {} 豁免 (下次运行将再次虚拟化)".format(p))
+            except Exception:
+                pass
+            self._stop_flag.wait(2)
+
     def _pid_alive(self, pid):
         """进程是否仍存活(SYNCHRONIZE + WaitForSingleObject 0)。"""
         try:
@@ -9334,8 +10729,102 @@ class RealtimeMonitor:
             _log("[端点研判] 异常: {}".format(e))
             return None
 
+    def _is_sandbox_pid(self, pid):
+        """SevenSandbox 上报的沙箱内进程 -> 主防全线豁免(登记24小时后过期防PID复用)。"""
+        try:
+            pid = int(pid)
+        except Exception:
+            return False
+        try:
+            with self._sandbox_pids_lock:
+                t = self._sandbox_pids.get(pid)
+            if t is None:
+                return False
+            if time.time() - t > 86400:
+                with self._sandbox_pids_lock:
+                    self._sandbox_pids.pop(pid, None)
+                return False
+            return True
+        except Exception:
+            return False
+
+    def _sandbox_pid_listener(self):
+        """监听 SevenSandbox 上报端口(默认19777): 每个沙箱内进程启动后发一行一个 PID。
+        收到的 PID 进入 _sandbox_pids -> _terminate_process/_process_loop 全线豁免。"""
+        import socket
+        port = getattr(self, '_sandbox_listen_port', 19777)
+        while not self._stop_flag.is_set():
+            srv = None
+            try:
+                srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                srv.bind(('127.0.0.1', port))
+                srv.listen(8)
+                srv.settimeout(1.0)
+                _log("[沙箱] PID 上报监听已启动 127.0.0.1:{} (沙箱内进程全线豁免)".format(port))
+                while not self._stop_flag.is_set():
+                    try:
+                        conn, _addr = srv.accept()
+                    except socket.timeout:
+                        continue
+                    except OSError:
+                        break
+                    try:
+                        conn.settimeout(2)
+                        buf = b''
+                        while len(buf) < 4096:
+                            chunk = conn.recv(1024)
+                            if not chunk:
+                                break
+                            buf += chunk
+                            if b'\n' in buf:
+                                break
+                        for line in buf.decode('ascii', 'ignore').splitlines():
+                            line = line.strip()
+                            if line.isdigit():
+                                spid = int(line)
+                                with self._sandbox_pids_lock:
+                                    self._sandbox_pids[spid] = time.time()
+                                    if len(self._sandbox_pids) > 512:
+                                        for _old, _t in sorted(self._sandbox_pids.items(),
+                                                               key=lambda x: x[1])[:len(self._sandbox_pids) - 384]:
+                                            self._sandbox_pids.pop(_old, None)
+                                _log("[沙箱] 沙箱进程 PID={} 已登记豁免".format(spid))
+                    except Exception:
+                        pass
+                    finally:
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
+                srv.close()
+            except Exception as e:
+                _log("[沙箱] PID 监听异常: {} (5s后重试)".format(e))
+                try:
+                    if srv:
+                        srv.close()
+                except Exception:
+                    pass
+                self._stop_flag.wait(5)
+
     def _terminate_process(self, pid):
         try:
+            # 沙箱豁免(中心收口): SevenSandbox 上报的沙箱内进程一律不终止,
+            # 覆盖所有调用方(僵尸击杀/快速拦截/链终止/看门狗/威胁标签) —— 主防不与沙箱对抗
+            if self._is_sandbox_pid(pid):
+                _log("[沙箱] 豁免沙箱进程 PID={} (虚拟化实例不终止)".format(pid))
+                return False, 0
+            # Sandboxie 服务/基础设施强制豁免 (SBIE2204 根因: RpcSs/DcomLaunch 被连坐击杀)
+            try:
+                _sbp = self._get_process_path(int(pid))
+                if _is_sandboxie_critical(_sbp):
+                    _log("[沙箱] 豁免 Sandboxie 基础设施 PID={} [{}] (服务强制保留)".format(pid, _sbp))
+                    return False, 0
+                if _is_boxed_path(_sbp):
+                    _log("[沙箱] 豁免盒子内进程 PID={} [{}] (虚拟化实例路径豁免)".format(pid, _sbp))
+                    return False, 0
+            except Exception:
+                pass
             _impersonated = False
             if self._system_token:
                 _impersonated = self._k32.SetThreadToken(None, self._system_token)
@@ -9659,7 +11148,7 @@ class RealtimeMonitor:
                             if dest:
                                 _record_interception('攻击链文件隔离', fname, fp, threat_type=(_t or 'Threat'),
                                                      action='quarantined', extra=verdict)
-                                _notify("Threat Quarantined", "Threat Quarantined {}".format(fname))
+                                _notify("Threat Alert", "Threat Alert {}".format(fname))
                                 _log(f"[回滚-隔离] {fp} [{_t}]")
                             else:
                                 _log(f"[回滚] 隔离失败 {fp}")
@@ -9694,6 +11183,12 @@ class RealtimeMonitor:
             t = threading.Thread(target=self._process_loop, daemon=True)
             t.start()
             self._threads.append(t)
+            tsb = threading.Thread(target=self._sandbox_pid_listener, daemon=True)
+            tsb.start()
+            self._threads.append(tsb)
+            vz = threading.Thread(target=self._vz_session_watch_loop, daemon=True)
+            vz.start()
+            self._threads.append(vz)
             tw = threading.Thread(target=self._threat_watch_loop, daemon=True)
             tw.start()
             self._threads.append(tw)
@@ -9766,7 +11261,7 @@ class RealtimeMonitor:
         threading.Thread(target=_drop_scan_worker, daemon=True, name='DropScanWorker').start()
 
         def _get_watch_dirs():
-            # 全目录监控: 固定磁盘根 + 用户高危深目录。
+            # 全目录监控: 所有本地固定盘 + 可移动盘(U盘) 盘根 + 用户高危深目录。
             # 轮询非递归(只扫第一层), 深层目录(TEMP/Desktop/Downloads)必须单独列出;
             # file-monitor 对这些目录有降噪跳过名单(appdata\local\temp 等), 兜底轮询是它们唯一的第二道覆盖。
             dirs = set()
@@ -9777,7 +11272,8 @@ class RealtimeMonitor:
                     d = drv + ':\\'
                     if os.path.exists(d) and os.path.isdir(d):
                         try:
-                            if _ct.windll.kernel32.GetDriveTypeW(d) == 3:   # DRIVE_FIXED
+                            dt = _ct.windll.kernel32.GetDriveTypeW(d)
+                            if dt == 3 or dt == 2:   # DRIVE_FIXED + DRIVE_REMOVABLE(所有本地/U盘盘符)
                                 dirs.add(d)
                         except Exception:
                             pass
@@ -9875,8 +11371,8 @@ class RealtimeMonitor:
                     _log(f"[拦截-文件] 恶意驱动隔离失败已删除: {fname}")
                 except Exception:
                     _log(f"[拦截-文件] 恶意驱动隔离失败: {fname}")
-            _notify("Threat Quarantined" if _quar_ok else "Threat Blocked",
-                    "{} {}".format("Threat Quarantined" if _quar_ok else "Threat Blocked", fname),
+            _notify("Threat Alert",
+                    "Threat Alert {}".format(fname),
                     name=fname, path=filepath)
             if parent:
                 ppid, pname, ppath, _ = parent
@@ -10053,7 +11549,6 @@ class RealtimeMonitor:
             except:
                 pass
         _wd = _get_watch_dirs()
-        _log("[落盘扫描] 启动, 监控目录({}): {}".format(len(_wd), _wd))
         _log("[落盘扫描] TEMP={}".format(os.environ.get('TEMP')))
         _endpoint_log("DropScan start dirs={} TEMP={}".format(len(_wd), os.environ.get('TEMP')))
         while not self._stop_flag.is_set():
@@ -10109,7 +11604,7 @@ class RealtimeMonitor:
             if time.time() - _hb > 60:
                 _hb = time.time()
                 _log("[实时防护][心跳] loop alive, known={}".format(len(self._known_pids)))
-            # 威胁标签循环击杀: 已移交专用快速线程 _threat_watch_loop(250ms), 此处不再轮询
+            # 威胁标签循环击杀: 已移交专用快速线程 _threat_watch_loop(15ms), 此处不再轮询
             if g_settings.get("DefenseMode", False):
                 # DefenseMode: 不做进程扫描/进程拦截, 所有进程放行。
                 # 仅维护进程表(记录退出进程冻结行为链) + 高危命令采集:
@@ -10141,7 +11636,8 @@ class RealtimeMonitor:
                                     pass
                 except Exception:
                     pass
-                self._stop_flag.wait(2)
+                # 新进程监控(DefenseMode 分支): 15ms 轮询(用户要求 2026-12-01, 进程表维护+喂遥测)
+                self._stop_flag.wait(0.015)
                 continue
             if g_settings.get("process_protect", True):
                 try:
@@ -10154,6 +11650,9 @@ class RealtimeMonitor:
                     for pid in new_pids:
                         if pid == self._self_pid or pid == 0:
                             continue
+                        if self._is_sandbox_pid(pid):
+                            # 沙箱内实例: 已被虚拟化运行, 不再扫描(否则递归虚拟化)/不计分/不击杀
+                            continue
                         info = current.get(pid)
                         if not info:
                             continue
@@ -10164,6 +11663,15 @@ class RealtimeMonitor:
                             if path:
                                 current[pid] = (name, path, ppid)
                         if path:
+                            # 盒子内实例(路径判定): 未上报PID的虚拟化子进程不扫描/不计分/不击杀/不递归虚拟化
+                            if _is_boxed_path(path):
+                                continue
+                            # 虚拟化路径全线豁免 (2026-11-28 纠正): Sandboxie 只重定向文件访问,
+                            # 不改进程 ImagePathName -> 沙箱内进程解析出的仍是原始路径, 主防无法用
+                            # 路径区分沙箱内外。既然本程序已发出"已被虚拟化运行"通知, 该路径
+                            # 一律放行: 不扫描/不计分/不击杀 (沙箱实例由 19777 PID 上报二次豁免)。
+                            if path.lower() in self._virtualized_paths:
+                                continue
                             # 自家工具目录(Infrasonic=kvc/defendnot, SevenEngine): 永不拦截
                             # 且清除历史拦截标记, 否则kvc.exe被当恶意反复击杀,PPL保护无法执行
                             if _in_infrasonic_dir(path) or _in_engine_dir(path):
@@ -10173,6 +11681,13 @@ class RealtimeMonitor:
                             with self._terminated_lock:
                                 is_zombie = path.lower() in self._terminated_paths
                                 _inflight = (time.time() - self._scan_inflight.get(path.lower(), 0)) < 180
+                                _is_virtualized = path.lower() in self._virtualized_paths
+                            if _is_virtualized:
+                                # 虚拟化路径兜底豁免 (正常在上面已 continue; 这里防竞态:
+                                # 标记与豁免判断之间路径刚被加入 virtualized)。
+                                with self._terminated_lock:
+                                    self._terminated_paths.pop(path.lower(), None)
+                                continue
                             if is_zombie and (self._is_self_product(name, path) or self._is_user_allowed(path)):
                                 # 自家组件/用户放行的程序曾被误标记:解除拦截标记,不击杀
                                 with self._terminated_lock:
@@ -10188,7 +11703,7 @@ class RealtimeMonitor:
                                     _record_interception('进程拦截(重复启动)', name, path, action='terminated', extra=f'PID:{pid} 权限:0x{_z_access:04x}')
                                     _record_behavior(pid, name, path, ppid, '重复启动拦截', f'权限:0x{_z_access:04x}')
                                     # 重复拦截通知: Threat Block {exe}
-                                    _notify("Threat Blocked", "Threat Blocked {}".format(name or 'Unknown.exe'),
+                                    _notify("Threat Alert", "Threat Alert {}".format(name or 'Unknown.exe'),
                                             pid=pid, name=name or 'Unknown.exe', path=path)
                                     # 整链处置: 终止其父链+全部子孙(所有触及的exe) + 回滚整链落盘
                                     threading.Thread(target=self._chain_kill_and_rollback,
@@ -10294,7 +11809,8 @@ class RealtimeMonitor:
                     self._known_pids = set(current.keys())
                 except Exception:
                     _log("[进程循环] 异常: {}".format(traceback.format_exc()[-400:]))
-            self._stop_flag.wait(0.02)
+            # 新进程监控主循环: 15ms 轮询(用户要求 2026-12-01)
+            self._stop_flag.wait(0.015)
 
     def _on_new_process(self, pid, name, path, ppid, ppinfo):
         """工作线程:命令行/注册表/组策略/PowerShell/系统操作分类入链 + 终止处理。"""
@@ -10325,16 +11841,21 @@ class RealtimeMonitor:
         self._handle_new_process(pid, name, path, ppid)
 
     def _threat_watch_loop(self):
-        """威胁标签快速击杀线程(250ms): 按映像名预过滤的轻量快照, 命中即杀;
-        同时连坐其父进程(重生驱动) —— 打断重生循环, 而不是只杀重生体。"""
+        """威胁标签快速击杀线程(15ms): 按映像名预过滤的轻量快照, 命中即杀;
+        同时连坐其父进程(重生驱动) —— 打断重生循环, 而不是只杀重生体。
+        2026-12-01: 快照顺带维护 _g_tag_alive_paths(WebUI Detected Threats 存活判定, 零额外开销);
+        Remove Tag 会话豁免路径跳过击杀。"""
+        global _g_tag_alive_paths
         k32 = ctypes.windll.kernel32
         while not self._stop_flag.is_set():
             try:
                 if not _g_threat_tags:
+                    _g_tag_alive_paths = set()
                     self._stop_flag.wait(0.05)
                     continue
                 tag_names = {os.path.basename(p).lower() for p in _g_threat_tags}
                 if not tag_names:
+                    _g_tag_alive_paths = set()
                     self._stop_flag.wait(0.05)
                     continue
                 # 轻量快照(name+ppid, 不解析路径)
@@ -10352,6 +11873,7 @@ class RealtimeMonitor:
                     self._stop_flag.wait(0.25)
                     continue
                 pairs = {}
+                alive = set()
                 try:
                     pe = _PE()
                     pe.dwSize = ctypes.sizeof(pe)
@@ -10369,14 +11891,23 @@ class RealtimeMonitor:
                     path = self._get_process_path(pid)
                     if not path or not _is_threat_tagged(path):
                         continue
+                    np = os.path.normcase(os.path.normpath(path))
+                    if np in _g_tag_exempt:
+                        # Remove Tag 会话豁免: 不再击杀
+                        continue
+                    if _is_sandboxie_critical(path):
+                        # 双保险: 即使历史误打了标签, 沙箱基础设施也绝不进入循环击杀
+                        _g_threat_tags.pop(os.path.normcase(os.path.normpath(path)), None)
+                        continue
+                    alive.add(np)
                     _ok, _acc = self._terminate_process(pid)
                     if _ok:
-                        _log("[威胁标签] 250ms快速击杀: {}({}) [{}]".format(nm, pid, path))
+                        _log("[威胁标签] 15ms快速击杀: {}({}) [{}]".format(nm, pid, path))
                         _record_interception('威胁标签循环击杀', nm, path,
                                              threat_type=_g_threat_tags.get(os.path.normcase(os.path.normpath(path)), 'Threat'),
                                              confidence=100, engine='威胁标签', action='terminated',
                                              extra='重生进程循环击杀 PID:{}'.format(pid))
-                        _notify("Threat Blocked", "Threat Blocked {}".format(nm or os.path.basename(path)),
+                        _notify("Threat Alert", "Threat Alert {}".format(nm or os.path.basename(path)),
                                 pid=pid, name=nm, path=path)
                     # 连坐父进程(重生驱动): 非系统/非自家 -> 标记+终止, 打断重生循环
                     if ppid and ppid not in (0, self._self_pid):
@@ -10393,11 +11924,13 @@ class RealtimeMonitor:
                                                      threat_type='Respawn Driver', confidence=100,
                                                      engine='威胁标签', action='terminated',
                                                      extra='连坐终止重生驱动 PID:{} -> {}'.format(ppid, nm))
-                                _notify("Threat Blocked", "Threat Blocked {}".format(os.path.basename(ppath)),
+                                _notify("Threat Alert", "Threat Alert {}".format(os.path.basename(ppath)),
                                         pid=ppid, name=os.path.basename(ppath), path=ppath)
+                _g_tag_alive_paths = alive
             except Exception:
                 pass
-            self._stop_flag.wait(0.02)
+            # 威胁标签循环击杀: 15ms 一轮(用户要求 2026-12-01)
+            self._stop_flag.wait(0.015)
 
     def _handle_msiexec_install(self, pid, name, path):
         """msiexec启动MSI:提取.msi路径→引擎全量分析→恶意终止msiexec并告警。"""
@@ -10471,7 +12004,7 @@ class RealtimeMonitor:
     def _show_msi_alert(self, pid, msi_path, score, reasons, done_event):
         """托盘模式:MSI拦截通知(动作已在 _handle_msiexec_install 完成)。"""
         try:
-            _notify("Threat Blocked", "Threat Blocked {}".format(os.path.basename(msi_path) or 'Unknown.exe'),
+            _notify("Threat Alert", "Threat Alert {}".format(os.path.basename(msi_path) or 'Unknown.exe'),
                     pid=pid, name=os.path.basename(msi_path) or 'Unknown.exe', path=msi_path)
             _edr_report_chain(pid, os.path.basename(msi_path) or 'Unknown.exe', msi_path,
                               [('Malicious MSI package', int(score or 0))] + [
@@ -10526,7 +12059,7 @@ class RealtimeMonitor:
                     _endpoint_log("REPEAT-BLOCK {}({}) {} acc=0x{:04x}".format(name, pid, path, _acc))
                     _record_interception('进程拦截(重复启动)', name, path, action='terminated', extra=f'PID:{pid} 权限:0x{_acc:04x}')
                     _record_behavior(pid, name, path, ppid, '重复启动拦截', f'权限:0x{_acc:04x}')
-                    _notify("Threat Blocked", "Threat Blocked {}".format(name or 'Unknown.exe'),
+                    _notify("Threat Alert", "Threat Alert {}".format(name or 'Unknown.exe'),
                             pid=pid, name=name or 'Unknown.exe', path=path)
                 return
             with self._dedup_lock:
@@ -10703,6 +12236,9 @@ class RealtimeMonitor:
                             except:
                                 continue
                             if wp and wp.lower() == path_lower:
+                                # 虚拟化路径豁免: 沙箱内进程路径仍是原始路径, 别杀虚拟化实例
+                                if wp.lower() in self._virtualized_paths or self._is_sandbox_pid(wpid):
+                                    continue
                                 _w_ok, _w_access = self._terminate_process(wpid)
                                 if _w_ok:
                                     if wpid not in _wd_killed:
@@ -10902,6 +12438,18 @@ class BehaviorEDR:
                     mp = (me.szExePath or '').strip()
                     if mp:
                         mpl = os.path.normcase(mp).lower().replace('/', '\\')
+                        # Win32 扩展路径前缀 \\?\ / \\?\UNC\ 必须剥掉, 否则
+                        # \\?\C:\Windows\System32\xxx.dll 不 startswith('c:\windows')
+                        # -> 系统 DLL 被误判"非常规目录侧载" -> 误杀 explorer.exe (2026-11-28)
+                        if mpl.startswith('\\\\?\\unc\\'):
+                            mpl = '\\\\' + mpl[8:]
+                        elif mpl.startswith('\\\\?\\'):
+                            mpl = mpl[4:]
+                        # Windows 安全中心 ProxyStub 在版本化 SecurityHealth 子目录，
+                        # explorer 正常加载；显式豁免避免组件更新路径变化再误报
+                        if ('\\system32\\securityhealth\\' in mpl
+                                or '\\syswow64\\securityhealth\\' in mpl):
+                            continue
                         in_sys = mpl.startswith(windir)
                         in_exe_dir = exe_dir and mpl.startswith(exe_dir)
                         if not in_sys and not in_exe_dir:
@@ -11277,7 +12825,7 @@ class BehaviorEDR:
     def _show_alert(self, pid, name, path, score, reasons, done_event):
         """托盘模式:EDR 拦截通知(终止/回滚动作已在 _handle_threat 完成)。"""
         try:
-            _notify("Threat Blocked", "Threat Blocked {}".format(name or 'Unknown.exe'),
+            _notify("Threat Alert", "Threat Alert {}".format(name or 'Unknown.exe'),
                     pid=pid, name=name or 'Unknown.exe', path=path)
             _edr_report_chain(pid, name or 'Unknown.exe', path or '',
                               [('EDR behavior score {}'.format(int(score or 0)), int(score or 0))] + [
@@ -12794,6 +14342,10 @@ class SevenEndPointWindow(QWidget):
                 _console_start()
             except Exception as e:
                 _log(f"[控制台] 启动失败: {e}")
+            try:
+                _ui_launch()   # 可选 UI 模块: 控制台就绪后立即拉起(PPL 封顶前)
+            except Exception as e:
+                _log(f"[UI模块] 启动失败: {e}")
         _threads = []
         for _task in (_task_edr, _task_file, _task_mbr, _task_memory, _task_etw, _task_wsc,
                       _task_pool_prewarm, _task_ppl, _task_console):
@@ -12808,7 +14360,7 @@ class SevenEndPointWindow(QWidget):
         threading.Thread(target=_join_worker, daemon=True, name='ProtectStartJoiner').start()
 
     def _show_scan_dialog(self, pid, name, path, monitor, done_event, result_box):
-        """托盘模式: 后台扫描 -> 仅扫描完成后通知(Process Scanned Released/Blocked)。
+        """托盘模式: 后台扫描 -> 仅扫描完成后通知(Threat Alert Blocked)。
         扫描前不再发 Process Scan 预通知(用户要求: 扫描前不通知, 只报扫描结果)。"""
         self._scan_dialog_active = True
         try:
@@ -12822,12 +14374,118 @@ class SevenEndPointWindow(QWidget):
                 def _finish():
                     try:
                         self._scan_dialog_active = False
+                        # 可疑文件虚拟化 (2026-11-28): 进程防护开启且 DefenseMode 关闭时,
+                        # 进程扫描评分 >85 且 <99 → 终止真实进程后用 SevenSandbox 虚拟化运行;
+                        # >=99 → 走下方既有拦截分支 (用户规则: >85虚拟化, >=99拦截)
+                        try:
+                            _vz_gate = (g_settings.get("process_protect", True)
+                                        and not bool(g_settings.get("DefenseMode", False)))
+                        except Exception:
+                            _vz_gate = True
+                        try:
+                            _score_i = int(conf or 0)
+                        except Exception:
+                            _score_i = 0
+                        _sb = os.path.join(BASE_DIR, 'Infrasonic', 'Sandbox', 'SevenSandbox.exe')
+                        if (_vz_gate and 85 < _score_i < 99 and path
+                                and os.path.isfile(path) and os.path.isfile(_sb)):
+                            try:
+                                if pid and monitor._pid_alive(int(pid)):
+                                    monitor._terminate_process(int(pid))
+                            except Exception:
+                                pass
+                            # 先登记虚拟化路径/重复拦截标记, 再拉起沙箱 —— 沙箱进程启动后
+                            # 主防15ms轮询立刻可见, 豁免必须早于它生效 (2026-11-28 竞态修复)
+                            monitor._virtualized_paths.add(path.lower())
+                            _vz_t0 = time.time()
+                            _vz_before = set(monitor._sandbox_pids.keys())
+                            try:
+                                _vz_proc = subprocess.Popen([_sb, path], cwd=os.path.dirname(_sb),
+                                                            creationflags=0x08000000)
+                            except Exception as e:
+                                _vz_proc = None
+                                _log(f"[虚拟化] SevenSandbox 启动失败 {path}: {e}")
+                            with monitor._dedup_lock:
+                                monitor._recent_scanned[path] = time.time()
+                            monitor._mark_terminated_path(path.lower())
+                            with monitor._vz_sessions_lock:
+                                monitor._vz_sessions[path.lower()] = {'pids': set(), 't': time.time()}
+                            _log(f"[虚拟化] {path} 已被虚拟化运行 (该路径沙箱实例全线豁免, 不扫描不击杀)")
+                            _notify("Virtualization",
+                                    "{} has been run in a virtualized environment".format(
+                                        os.path.basename(path) or 'Unknown.exe'))
+                            _record_interception('可疑文件虚拟化', name, path,
+                                                 threat_type=vt or 'Suspicious',
+                                                 confidence=_score_i, engine='SevenSandbox',
+                                                 action='virtualized',
+                                                 extra='score={} sandbox={}'.format(_score_i, _sb))
+                            _scan_log(f"[虚拟化] 评分{_score_i} {name} {path} -> SevenSandbox 虚拟化运行")
+
+                            # 异步验收: SevenSandbox 退出(约15s)后核对是否真的产生了沙箱实例。
+                            # 失败 = 可疑文件没进成沙箱 -> 直接终止该路径全部实例, 绝不漏杀
+                            # (2026-11-28 用户要求: 虚拟化失败直接终止, 不可漏杀)
+                            def _vz_verify(_proc=_vz_proc, _pl=path.lower(), _nm=name):
+                                _rc = None
+                                try:
+                                    if _proc is not None:
+                                        _rc = _proc.wait(timeout=30)
+                                except Exception:
+                                    _rc = None
+                                try:
+                                    _new = [p for p in monitor._sandbox_pids if p not in _vz_before]
+                                    if _rc == 0 and _new:
+                                        with monitor._vz_sessions_lock:
+                                            _sess = monitor._vz_sessions.setdefault(_pl, {'pids': set(), 't': time.time()})
+                                            _sess['pids'].update(int(p) for p in _new)
+                                        _log("[虚拟化] 沙箱实例确认运行: {} (PID:{})".format(
+                                            _nm, ','.join(str(p) for p in _new[:8])))
+                                        return
+                                    # 失败: 撤销豁免 + 保留拦截标记 + 主动扫杀该路径全部进程
+                                    with monitor._terminated_lock:
+                                        monitor._virtualized_paths.discard(_pl)
+                                        # _terminated_paths 保留 -> 再次启动直接被 zombie 分支击杀
+                                    with monitor._vz_sessions_lock:
+                                        monitor._vz_sessions.pop(_pl, None)
+                                    _killed = []
+                                    for _round in range(3):
+                                        try:
+                                            for _vp, _vinfo in monitor._enum_processes().items():
+                                                try:
+                                                    _vn, _vpath, _ = _vinfo
+                                                except Exception:
+                                                    continue
+                                                if _vpath and _vpath.lower() == _pl:
+                                                    _ok, _acc = monitor._terminate_process(_vp)
+                                                    if _ok:
+                                                        _killed.append('{}({})'.format(_vn, _vp))
+                                        except Exception:
+                                            pass
+                                        if _round < 2:
+                                            time.sleep(0.15)
+                                    _log("[虚拟化] 沙箱启动失败 (SevenSandbox rc={}, 未上报沙箱PID): "
+                                         "{} 已终止该路径进程 {} (保留拦截标记, 不可漏杀)".format(
+                                             _rc, _nm, ','.join(_killed[:8]) or '(无存活实例)'))
+                                    _notify("Virtualization Failed",
+                                            "{} sandbox failed - processes terminated".format(_nm or 'Unknown.exe'))
+                                    _record_interception('虚拟化失败终止', _nm, path,
+                                                         threat_type=vt or 'Suspicious',
+                                                         confidence=_score_i, engine='SevenSandbox-FailBlock',
+                                                         action='blocked',
+                                                         extra='SevenSandbox rc={} sandbox_pids=0 killed={}'.format(
+                                                             _rc, ','.join(_killed[:8])))
+                                except Exception as e:
+                                    _log("[虚拟化] 验收异常: {}".format(e))
+                            threading.Thread(target=_vz_verify, daemon=True).start()
+                            result_box['resume'] = False
+                            result_box['action'] = 'block'
+                            done_event.set()
+                            return
                         if res.startswith("MALICIOUS"):
                             result_box['resume'] = False
                             result_box['action'] = 'block'
                             try:
-                                _notify("Process Scanned", "Suspicious Process Scanned , {} Blocked".format(name))
-                                _record_interception('Realtime Scan Intercept', name, path, threat_type=vt or 'Suspicious',
+                                _notify("Threat Alert", "Threat Alert {}".format(name))
+                                _record_interception('实时扫描拦截', name, path, threat_type=vt or 'Suspicious',
                                                      action='blocked', extra=vt or res)
                                 _edr_report_chain(pid, name or 'Unknown.exe', path or '',
                                                   [('Engine verdict: {} ({}%)'.format(vt or res, conf), 20)],
@@ -12846,7 +14504,7 @@ class SevenEndPointWindow(QWidget):
                                 result_box['resume'] = False
                                 result_box['action'] = 'block'
                                 try:
-                                    _notify("Process Scanned", "Suspicious Process Scanned , {} Blocked".format(name))
+                                    _notify("Threat Alert", "Threat Alert {}".format(name))
                                     _record_interception('端点二次研判拦截', name, path, threat_type='Suspicious Behavior',
                                                          confidence=int(_sec[1]), engine='Endpoint-Secondary',
                                                          action='blocked', extra=_sec[0])
@@ -12859,8 +14517,8 @@ class SevenEndPointWindow(QWidget):
                                 result_box['resume'] = True
                                 result_box['action'] = 'allow'
                                 try:
-                                    _notify("Process Scanned", "Suspicious Process Scanned , {} Released".format(name))
-                                    _record_interception('Realtime Scan Released', name, path, threat_type='Clean',
+                                    # 引擎判白放行: 不发通知(用户要求 11-25 去掉"没发现病毒"通知), 仅记录
+                                    _record_interception('实时扫描放行', name, path, threat_type='Clean',
                                                          action='released', extra='clean')
                                 except Exception as e:
                                     _log(f"[扫描通知] 记录失败: {e}")
@@ -12869,8 +14527,8 @@ class SevenEndPointWindow(QWidget):
                             result_box['resume'] = False
                             result_box['action'] = 'block'
                             try:
-                                _notify("Process Scanned", "Suspicious Process Scanned , {} Blocked".format(name))
-                                _record_interception('Realtime Scan Intercept', name, path, threat_type='Unknown',
+                                _notify("Threat Alert", "Threat Alert {}".format(name))
+                                _record_interception('实时扫描拦截', name, path, threat_type='Unknown',
                                                      action='blocked', extra='scan error: {}'.format(res))
                                 _edr_report_chain(pid, name or 'Unknown.exe', path or '',
                                                   [('Scan failed, conservative block: {}'.format(res), 10)],
@@ -12982,30 +14640,8 @@ def _setup_tray(app, window):
         global _g_tray
         _g_tray = tray
         menu = QMenu()
-        act_about = QAction("关于 SevenEndPointSecurity", menu)
-        act_about.triggered.connect(lambda: _show_about(window))
-        menu.addAction(act_about)
-        act_quar = QAction("隔离区", menu)
-        def _open_quarantine():
-            try:
-                QuarantineDialog(window).exec()
-            except Exception as e:
-                _log(f"[托盘] 打开隔离区失败: {e}")
-        act_quar.triggered.connect(_open_quarantine)
-        menu.addAction(act_quar)
-        act_console = QAction("控制台", menu)
-        def _open_console():
-            try:
-                import webbrowser
-                webbrowser.open("http://127.0.0.1:{}".format(_CONSOLE_PORT_BASE))
-            except Exception as e:
-                _log(f"[托盘] 打开控制台失败: {e}")
-        act_console.triggered.connect(_open_console)
-        menu.addAction(act_console)
-        menu.addSeparator()
-        act_exit = QAction("退出程序", menu)
-        act_exit.triggered.connect(lambda: _on_app_exit(window, tray))
-        menu.addAction(act_exit)
+        menu.aboutToShow.connect(lambda: _build_tray_menu(menu, window))   # 动态检测 UI 模块
+        _build_tray_menu(menu, window)
         tray.setContextMenu(menu)
         try:
             tray.messageClicked.connect(_on_tray_message_clicked)
@@ -13016,6 +14652,47 @@ def _setup_tray(app, window):
         window._tray = tray
     except Exception as e:
         _log(f"[托盘] 初始化失败: {e}")
+
+
+def _tray_open_quarantine(window):
+    try:
+        QuarantineDialog(window).exec()
+    except Exception as e:
+        _log(f"[托盘] 打开隔离区失败: {e}")
+
+
+def _tray_open_console():
+    try:
+        import webbrowser
+        webbrowser.open("http://127.0.0.1:{}".format(_g_console_port[0] or _CONSOLE_PORT_BASE))
+    except Exception as e:
+        _log(f"[托盘] 打开控制台失败: {e}")
+
+
+def _build_tray_menu(menu, window):
+    """托盘菜单: 每次弹出前重建 —— 检测到可选 UI 模块(Infrasonic\\UI\\UIMain.exe)时
+    才出现"打开主界面"; 无 UI 文件时没有该按钮。控制台与主界面并存(用户 12-04 定)。"""
+    try:
+        menu.clear()
+        act_about = QAction("关于 SevenEndPointSecurity", menu)
+        act_about.triggered.connect(lambda: _show_about(window))
+        menu.addAction(act_about)
+        act_quar = QAction("隔离区", menu)
+        act_quar.triggered.connect(lambda: _tray_open_quarantine(window))
+        menu.addAction(act_quar)
+        if _ui_main_exe():
+            act_ui = QAction("打开主界面", menu)
+            act_ui.triggered.connect(_tray_open_ui)
+            menu.addAction(act_ui)
+        act_console = QAction("控制台", menu)
+        act_console.triggered.connect(_tray_open_console)
+        menu.addAction(act_console)
+        menu.addSeparator()
+        act_exit = QAction("退出程序", menu)
+        act_exit.triggered.connect(lambda: _on_app_exit(window, _g_tray))
+        menu.addAction(act_exit)
+    except Exception as e:
+        _log(f"[托盘] 菜单构建失败: {e}")
 
 
 def _show_about(window=None):
@@ -13147,12 +14824,18 @@ def main():
     app.setWindowIcon(app_icon())
     app.setQuitOnLastWindowClosed(False)
     _load_settings_json()
+    _load_monitor_mode()   # config.json: ETW 默认关, 默认 WMI+PEB 保守模式
     _apply_autostart(bool(g_settings.get('autostart_enabled', False)))
     window = SevenEndPointWindow()
     window.hide()   # 纯托盘模式: 不显示任何窗口, 只保留 Qt6 托盘 + 通知
     global g_window
     g_window = window
-    _start_seven_agent(window)
+    if g_etw_enabled:
+        _log('[模式] ETW=1, 启动 SevenAgent 内核监控')
+        _start_seven_agent(window)
+    else:
+        _log('[模式] ETW=0, SevenAgent 以 hook-fallback 模式启动(RegNotify注册表 + RDCW文件 + WMI/PEB命令行 + 模块映像)')
+        _start_seven_agent(window, hook_only=True)
     _setup_tray(app, window)
     _notify("SevenEndPointSecurity", "Realtime protection active")
     app.aboutToQuit.connect(lambda: _cleanup_on_exit())
@@ -14484,43 +16167,34 @@ def _run_file_monitor_mode():
 
 
 # ===== SevenAgent isolated ETW host (single-file integration) =====
+# v5 2026-12-01: IPC 主通道切到 127.0.0.1 TCP（用户要求"pipe太不稳了"）。
+# 命名管道宿主已整体移除 —— 旧 _serve 阻塞在 ConnectNamedPipe 上, agent 死后
+# 永远等不到新连接, 重启链路卡死(WebUI 重启按钮后 Partially enabled 不恢复的根因)。
+# TCP accept 带 1s 超时, 超时即巡检 agent 存活并自动拉起。
 class _SevenAgentHost:
-    PIPE = r"\\.\pipe\SevenAgentIPC"
+    PIPE = r"\\.\pipe\SevenAgentIPC"   # 兼容保留(常量), 不再创建管道宿主
     _K32 = ctypes.WinDLL('kernel32', use_last_error=True)
     def __init__(self, parent):
         self.parent = parent
         self.proc = None
         self.job = None
-        self.pipe = None
         self._v2 = []
         self.stop_event = threading.Event()
-        self.thread = threading.Thread(target=self._serve, name='SevenAgentPipeHost', daemon=True)
-        # v3 additive: localhost fallback / pending chain / 2nd detection source (inlined)
         self.tcp_thread = threading.Thread(target=self._tcp_serve, name='SevenAgentTcpHost', daemon=True)
         self._tcp_sock = None
         self._pending = {}
         self._pending_lock = threading.Lock()
         self._cmd_seen = {}
         self._agent_cmd_rules = []
-        self._pipe_err = 0
+        self._agent_exempt = []
         self._load_agent_cmd_rules()
 
     def start(self):
-        if not self.thread.is_alive():
-            self.thread.start()
         if not self.tcp_thread.is_alive():
             self.tcp_thread.start()
 
     def stop(self):
         self.stop_event.set()
-        k = self._K32
-        try:
-            if self.pipe:
-                k.CancelIoEx(self.pipe, None)
-                k.CloseHandle(self.pipe)
-                self.pipe = None
-        except Exception:
-            pass
         try:
             if self.job:
                 ctypes.windll.kernel32.CloseHandle(self.job)
@@ -14534,14 +16208,11 @@ class _SevenAgentHost:
         except Exception:
             pass
 
-    def _create_pipe(self):
-        k = self._K32
-        k.CreateNamedPipeW.restype = ctypes.c_void_p
-        h = k.CreateNamedPipeW(self.PIPE, 0x00000001, 0, 0xFF, 4096, 4096, 1000, None)  # 0xFF = PIPE_UNLIMITED_INSTANCES: fixes [Errno 231] ERROR_PIPE_BUSY
-        if h == ctypes.c_void_p(-1).value:
-            raise OSError(ctypes.get_last_error(), 'CreateNamedPipeW')
-        self.pipe = h
-        return h
+    @staticmethod
+    def _agent_rule_paths():
+        base = os.path.join(BASE_DIR, 'SevenAgent')
+        return [os.path.join(base, 'agent_rules.json'),
+                os.path.join(base, 'Rules', 'AgentRule-CommandLine.json')]
 
     def _start_agent(self):
         path = os.path.join(BASE_DIR, 'SevenAgent', 'SevenAgent.exe')
@@ -14549,22 +16220,24 @@ class _SevenAgentHost:
         good = 0
         bad = 0
         self._v2 = []
-        try:
-            with open(rules, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-            for r in data.get('rules', []):
-                if isinstance(r, dict) and r.get('id') and r.get('kind') == 'ImageLoad' and r.get('action') == 'report_high_confidence':
-                    good += 1
-                elif isinstance(r, dict) and r.get('id') and r.get('kind') == 'ProcessCmdline' and r.get('behavior'):
-                    self._v2.append({'id': r['id'], 'behavior': r['behavior'], 'level': str(r.get('level', 'suspect')), 'score': int(r.get('score', 30))})
-                    good += 1
-                else:
+        for rule_path in self._agent_rule_paths():
+            try:
+                with open(rule_path, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                if not isinstance(data.get('rules'), list):
                     bad += 1
-            if not isinstance(data.get('rules'), list):
+                    continue
+                for r in data.get('rules', []):
+                    if isinstance(r, dict) and r.get('id') and r.get('kind') == 'ImageLoad' and r.get('action') == 'report_high_confidence':
+                        good += 1
+                    elif isinstance(r, dict) and r.get('id') and r.get('kind') == 'ProcessCmdline' and r.get('behavior'):
+                        self._v2.append({'id': r['id'], 'behavior': r['behavior'], 'level': str(r.get('level', 'suspect')), 'score': int(r.get('score', 30))})
+                        good += 1
+                    else:
+                        bad += 1
+            except Exception as e:
                 bad += 1
-        except Exception as e:
-            bad += 1
-            _log('[SevenAgent] rules load error: {}'.format(e))
+                _log('[SevenAgent] rules load error: {} ({})'.format(e, os.path.basename(rule_path)))
         _log('[SevenAgent] rules loaded={} abnormal={} v2={}'.format(good, bad, len(self._v2)))
         if not os.path.isfile(path):
             _log('[SevenAgent] startup failed: SevenAgent.exe missing')
@@ -14573,7 +16246,10 @@ class _SevenAgentHost:
         env['SEVEN_PARENT_PID'] = str(os.getpid())
         env['SEVEN_AGENT_RULES'] = rules
         try:
-            self.proc = subprocess.Popen([path, '--Agent'], cwd=os.path.dirname(path), env=env,
+            # hook_only=True (ETW=0/不可用): SevenAgent 以用户态 hook 模式启动
+            # (RegNotify 注册表实时 + RDCW 文件 + WMI/PEB 命令行 + 新进程模块枚举), 不碰 ETW
+            args = [path, '--HookOnly'] if getattr(self, 'hook_only', False) else [path, '--Agent']
+            self.proc = subprocess.Popen(args, cwd=os.path.dirname(path), env=env,
                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                          stderr=subprocess.PIPE,
                                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
@@ -14617,54 +16293,23 @@ class _SevenAgentHost:
             _log('[SevenAgent] startup failed: {}'.format(e))
             return False
 
-    def _serve(self):
-        k = self._K32
-        while not self.stop_event.is_set():
-            try:
-                h = self._create_pipe()
-                if not self.proc or self.proc.poll() is not None:
-                    if self.proc:
-                        _log('[SevenAgent] exited rc={}; restarting'.format(self.proc.returncode))
-                    if not self._start_agent():
-                        try:
-                            k.CloseHandle(h)
-                        except Exception:
-                            pass
-                        self.pipe = None
-                        time.sleep(2)
-                        continue
-                ok = k.ConnectNamedPipe(h, None)
-                if not ok and ctypes.get_last_error() != 535:
-                    raise OSError(ctypes.get_last_error(), 'ConnectNamedPipe')
-                pending = b''
-                buf = ctypes.create_string_buffer(4096)
-                while not self.stop_event.is_set():
-                    n = wintypes.DWORD()
-                    if not k.ReadFile(h, buf, len(buf), ctypes.byref(n), None) or not n.value:
-                        break
-                    pending += buf.raw[:n.value]
-                    while b'\n' in pending:
-                        line, pending = pending.split(b'\n', 1)
-                        self._message(line)
-                k.DisconnectNamedPipe(h); k.CloseHandle(h); self.pipe = None
-            except Exception as e:
-                try:
-                    if self.pipe:
-                        k.CloseHandle(self.pipe)
-                        self.pipe = None
-                except Exception:
-                    pass
-                if not self.stop_event.is_set():
-                    self._pipe_err += 1
-                    if self._pipe_err <= 2 or self._pipe_err % 30 == 0:
-                        _log('[SevenAgent] IPC abnormal: {} (n={})'.format(e, self._pipe_err))
-                time.sleep(min(1 + self._pipe_err // 10, 5))
-
     # ===== v3 additive layer: localhost dual-channel / pending-chain / 2nd detection source =====
     # All inlined into this single file. Nothing below removes or rewrites an existing path.
     TCP_HOST = '127.0.0.1'
     TCP_PORT = 47821
     PEND_SCORE_TH = 50          # 异常 PID 的操作观察累计到此分数即整链终止
+
+    def _ensure_agent_alive(self):
+        """巡检 agent 存活: 未启动/已退出 -> 自动拉起。TCP 主通道的存活巡检
+        (accept 1s 超时驱动, 替代旧 pipe 时代 ConnectNamedPipe 卡死后无法重启的路径)。"""
+        try:
+            if not self.proc or self.proc.poll() is not None:
+                if self.proc:
+                    _log('[SevenAgent] exited rc={}; restarting'.format(self.proc.returncode))
+                return self._start_agent()
+        except Exception:
+            return False
+        return True
 
     @staticmethod
     def _chain_key(image):
@@ -14677,8 +16322,10 @@ class _SevenAgentHost:
         return '{:08x}{:08x}'.format((h >> 32) & 0xFFFFFFFF, h & 0xFFFFFFFF)
 
     def _tcp_serve(self):
-        """Fallback when the named pipe is busy/broken. Loopback only; same _message()."""
+        """IPC 主通道(v5 2026-12-01): 127.0.0.1 回环 only, 消息走同一 _message()。
+        accept 1s 超时即巡检 agent 存活 —— 死了自动拉起(重启按钮/崩溃后 1-2s 恢复)。"""
         import socket
+        started_ok = False
         while not self.stop_event.is_set():
             try:
                 srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -14687,11 +16334,16 @@ class _SevenAgentHost:
                 srv.listen(8)
                 srv.settimeout(1.0)
                 self._tcp_sock = srv
-                _log('[SevenAgent] localhost fallback listening {}:{}'.format(self.TCP_HOST, self.TCP_PORT))
+                _log('[SevenAgent] localhost IPC listening {}:{}'.format(self.TCP_HOST, self.TCP_PORT))
+                # 首次启动 agent(TCP host 线程负责, 原由 pipe host 启动)
+                self._ensure_agent_alive()
+                started_ok = True
                 while not self.stop_event.is_set():
                     try:
                         conn, _addr = srv.accept()
                     except socket.timeout:
+                        # 每秒巡检: agent 退出(崩溃/被重启按钮终止)即自动重拉
+                        self._ensure_agent_alive()
                         continue
                     except OSError:
                         break
@@ -14726,28 +16378,90 @@ class _SevenAgentHost:
                 self._tcp_sock = None
 
     def _load_agent_cmd_rules(self):
+        for p in self._agent_rule_paths():
+            try:
+                with open(p, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                for r in data.get('rules', []):
+                    if r.get('kind') != 'ProcessCmdline':
+                        continue
+                    self._agent_cmd_rules.append({
+                        'id': str(r.get('id', '')), 'behavior': str(r.get('behavior', '')),
+                        'level': str(r.get('level', 'suspect')), 'score': int(r.get('score', 30)),
+                        'patterns': [(str(x.get('match', '')).upper(),
+                                      str(x.get('context', '') or '').upper(),
+                                      str(x.get('exclude', '') or '').upper(),
+                                      str(x.get('note', ''))) for x in r.get('patterns', [])]})
+                for x in data.get('exemptions', []):
+                    pair = x.get('image_in_dir')
+                    if pair:
+                        d = str(pair.get('directory_suffix') or '')
+                        i = str(pair.get('image_suffix') or '')
+                        if d and i:
+                            self._agent_exempt.append(
+                                ('pair', os.path.normcase(d), os.path.normcase(i)))
+                        continue
+                    kind = 'dir' if x.get('directory_suffix') else 'img'
+                    suf = str(x.get('directory_suffix') or x.get('image_suffix') or '').strip()
+                    if suf:
+                        self._agent_exempt.append((kind, os.path.normcase(suf)))
+            except Exception as e:
+                _log('[SevenAgent] cmd rules load error: {} ({})'.format(e, os.path.basename(p)))
+        level_rank = {'malicious': 3, 'suspect': 2, 'weak': 1}
+        self._agent_cmd_rules.sort(key=lambda r: level_rank.get(r['level'], 0), reverse=True)
+        _log('[SevenAgent] cmd rules loaded={} exempt={}'.format(
+            len(self._agent_cmd_rules), len(self._agent_exempt)))
+
+    def _agent_pid_exempt(self, pid, path):
+        """bilibili 白规则(仅放行声明的软件): 本体/祖先进程任一命中豁免条目即豁免。
+        祖先沿行为树 ppid 上溯(最多 10 层), 哔哩哔哩拉起的 powershell 子进程因此被覆盖。"""
         try:
-            p = os.path.join(BASE_DIR, 'SevenAgent', 'agent_rules.json')
-            with open(p, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-            for r in data.get('rules', []):
-                if r.get('kind') != 'ProcessCmdline':
-                    continue
-                self._agent_cmd_rules.append({
-                    'id': str(r.get('id', '')), 'behavior': str(r.get('behavior', '')),
-                    'level': str(r.get('level', 'suspect')), 'score': int(r.get('score', 30)),
-                    'patterns': [(str(x.get('match', '')).upper(),
-                                  str(x.get('context', '') or '').upper(),
-                                  str(x.get('note', ''))) for x in r.get('patterns', [])]})
-            _log('[SevenAgent] cmd rules loaded={}'.format(len(self._agent_cmd_rules)))
-        except Exception as e:
-            _log('[SevenAgent] cmd rules load error: {}'.format(e))
+            cands = []
+            for c in (path or '', self._image(int(pid)) if pid else ''):
+                if c:
+                    cands.append(os.path.normcase(c))
+            try:
+                cur = int(pid or 0)
+                seen = set()
+                for _ in range(10):
+                    if cur <= 0 or cur in seen:
+                        break
+                    seen.add(cur)
+                    with _g_behavior_lock:
+                        node = _g_behavior_tree.get(cur)
+                        ppid = (node.get('ppid') if node else 0) or 0
+                    cur = int(ppid or 0)
+                    if cur > 0:
+                        img = self._image(cur)
+                        if img:
+                            cands.append(os.path.normcase(img))
+            except Exception:
+                pass
+            for c in cands:
+                for ent in self._agent_exempt:
+                    kind, suf = ent[0], ent[1]
+                    if kind == 'pair' and len(ent) >= 3:
+                        if suf in c and c.endswith(ent[2]):
+                            return True
+                    elif kind == 'dir' and suf in c:
+                        return True
+                    elif kind == 'img' and c.endswith(suf):
+                        return True
+            return False
+        except Exception:
+            return False
 
     def _observe_agent_signal(self, m, defer=False):
         """PID not received / precursor: record; terminate once the score threshold is reached.
-        defer=True: caller performs the termination itself (avoids a double kill)."""
+        defer=True: caller performs the termination itself (avoids a double kill).
+        FP guard (2026-11-27): Agent.Elastic.*/Agent.Hook.* hits are observe-only fuel —
+        they may accumulate score but can NEVER trigger the terminate escalation
+        (Elastic rules lost their EQL parent-process conditions on migration, so their
+        hits alone must not kill normal processes; only native rules grant kill rights)."""
         try:
             key = str(m.get('chain_key', '')) or self._chain_key(str(m.get('module', '')) or '<none>')
+            rid = str(m.get('rule', ''))
+            weak_family = rid.startswith('Agent.Elastic.') or rid.startswith('Agent.Hook.')
             fire, last_pid, image = False, 0, ''
             with self._pending_lock:
                 e = self._pending.get(key)
@@ -14755,25 +16469,44 @@ class _SevenAgentHost:
                     e = {'hits': 0, 'sum': 0, 'first': time.time(),
                          'rid': str(m.get('rule', '')), 'beh': str(m.get('behavior', '')),
                          'cmd': str(m.get('cmd', ''))[:200], 'image': str(m.get('module', '')),
-                         'last_pid': int(m.get('pid', 0) or 0), 'fired': False}
+                         'last_pid': int(m.get('pid', 0) or 0), 'fired': False, 'force': False,
+                         'killable': not weak_family}
                     self._pending[key] = e
                 e['hits'] += 1
                 e['sum'] += int(m.get('score', 0) or 0)
+                if not weak_family:
+                    e['killable'] = True
+                if int(m.get('score', 0) or 0) >= 100:
+                    e['force'] = True
                 if int(m.get('pid', 0) or 0):
                     e['last_pid'] = int(m.get('pid', 0))
                 if len(self._pending) > 256:
                     for k in list(self._pending)[:64]:
                         self._pending.pop(k, None)
-                # 观察累计分 >= 50 且已拿到有效 PID -> 一次整链终止
+                # 观察累计分 >= 50 且已拿到有效 PID 且链上有原生强规则命中 -> 一次整链终止
                 if (not defer and e['sum'] >= self.PEND_SCORE_TH
-                        and e['last_pid'] > 0 and not e['fired']):
+                        and e['last_pid'] > 0 and not e['fired']
+                        and e.get('killable', True)):
                     e['fired'] = True
                     fire, last_pid, image = True, e['last_pid'], e['image']
+                elif not defer and e['sum'] >= self.PEND_SCORE_TH and not e.get('killable', True) \
+                        and e['last_pid'] > 0 and not e['fired']:
+                    # Elastic-only chain reached threshold: report once, never kill
+                    e['fired'] = True
+                    _log('[SevenAgent][OBSERVE] FP-guard: elastic-only chain key={} sum={} -> report only'.format(
+                        key, e['sum']))
+                    _record_agent_event('Suspicious Chain Reported',
+                                        '{} · score {} · elastic observe chain (FP-guard: report only)'.format(
+                                            e.get('beh', ''), e['sum']),
+                                        pid=e['last_pid'], score=e['sum'],
+                                        module=e.get('image', ''))
+                fire_force = bool(e.get('force'))
                 hits, total = e['hits'], e['sum']
-            _log('[SevenAgent][OBSERVE] key={} hits={} sum={} th={} rule={}'.format(
-                key, hits, total, self.PEND_SCORE_TH, e['rid']))
+            if not weak_family:
+                _log('[SevenAgent][OBSERVE] key={} hits={} sum={} th={} rule={}'.format(
+                    key, hits, total, self.PEND_SCORE_TH, e['rid']))
             if fire:
-                _ch = self._agent_terminate(last_pid, image)
+                _ch = self._agent_terminate(last_pid, image, force=fire_force)
                 self._agent_finish(last_pid, image,
                                    'Agent.ObserveScore>={} key={}'.format(self.PEND_SCORE_TH, key), _ch)
             return e
@@ -14787,6 +16520,11 @@ class _SevenAgentHost:
             with self._pending_lock:
                 e = self._pending.get(key)
                 if not e or e['fired']:
+                    return False
+                # FP guard: elastic/hook weak chains are observe-only at any score
+                # (C may still send action=terminate from an older exe — never obey it)
+                if not e.get('killable', True):
+                    _log('[SevenAgent][CHAIN] FP-guard: weak chain key={} action=terminate ignored'.format(key))
                     return False
                 tagged = _is_threat_tagged(image) or _is_threat_tagged(e.get('image', ''))
                 score_hit = e['sum'] >= self.PEND_SCORE_TH
@@ -14802,7 +16540,7 @@ class _SevenAgentHost:
             return False
 
     def _agent_finish(self, pid, path, reason, chain):
-        """统一收口: 实际终止的 PID 列表同时写日志与托盘通知(Threat Blocked)。"""
+        """统一收口: 实际终止的 PID 列表同时写日志与托盘通知(Threat Alert)。"""
         try:
             pids = []
             for t in (chain or []):
@@ -14815,16 +16553,28 @@ class _SevenAgentHost:
             text = ','.join(str(x) for x in pids) if pids else str(pid)
             _log('[SevenAgent][BLOCK] {} PID={} terminated_pids=[{}] chain={}'.format(
                 reason, pid, text, len(chain or [])))
-            _notify('Threat Blocked',
-                    '{} | PID {} | terminated PIDs: {}'.format(reason, pid, text),
+            _notify('Threat Alert',
+                    'Threat Alert {}'.format(os.path.basename(path or '') or 'unknown'),
                     pid=int(pid or 0), name=os.path.basename(path or '') or 'unknown', path=path or '')
+            _record_agent_event('Threat Chain Terminated',
+                                '{} · PID {} · terminated {} in chain ({})'.format(
+                                    reason, pid, len(chain or []), text),
+                                pid=pid, blocked=True, module=path or '')
             return pids
         except Exception as e:
             _log('[SevenAgent][BLOCK] report error: {}'.format(e))
             return []
 
-    def _agent_terminate(self, pid, path):
-        """SevenAgent channel exception: does NOT consult DefenseMode, kills the whole chain."""
+    def _agent_terminate(self, pid, path, force=False):
+        """SevenAgent channel exception: does NOT consult DefenseMode, kills the whole chain.
+        白规则收口: 本体/祖先命中 agent_rules.json exemptions 时不终止(仅放行声明软件)。
+        force=True: 恶意级(>=100)单条判定——白名单不覆盖, 照常终止(防冒名/被劫持)。"""
+        try:
+            if not force and self._agent_pid_exempt(int(pid or 0), path or ''):
+                _log('[SevenAgent][EXEMPT] skip terminate PID={} path={}'.format(pid, path))
+                return []
+        except Exception:
+            pass
         rm = getattr(self.parent, '_realtime_monitor', None)
         if not rm:
             return []
@@ -14836,7 +16586,7 @@ class _SevenAgentHost:
             return []
 
     def match_cmdline(self, pid, name, path, cmdline, ppid=0):
-        """2nd detection source: full cmdline from light telemetry x agent_rules.json."""
+        """2nd detection source: full cmdline from light telemetry x SevenAgent rule files."""
         try:
             if not self._agent_cmd_rules or not cmdline:
                 return
@@ -14853,11 +16603,14 @@ class _SevenAgentHost:
             if ('\\sevenagent\\' in h or '\\sevenendpointsecurity\\' in h
                     or h.endswith('\\sevenendpoint.exe')):
                 return
+            if self._agent_pid_exempt(pid, path or ''):
+                return
             up = cmdline.upper()
             key = self._chain_key(path or name)
             for r in self._agent_cmd_rules:
-                for match, ctx, note in r['patterns']:
-                    if not match or match not in up or (ctx and ctx not in up):
+                for match, ctx, exclude, note in r['patterns']:
+                    if (not match or match not in up or (ctx and ctx not in up)
+                            or (exclude and exclude in up)):
                         continue
                     sig = {'pid': pid, 'rule': r['id'], 'behavior': r['behavior'],
                            'detail': note, 'score': r['score'],
@@ -14866,11 +16619,11 @@ class _SevenAgentHost:
                            'family': 'PendingChain', 'chain_key': key, 'linked': 0}
                     self._observe_agent_signal(sig, defer=(r['level'] == 'malicious'))
                     if r['level'] == 'malicious':
-                        chain = self._agent_terminate(pid, path)
+                        chain = self._agent_terminate(pid, path, force=True)
                         self._agent_finish(pid, path, 'Agent.Telemetry.' + r['id'], chain)
                         _log('[SevenAgent][TELEMETRY][BLOCK] {} PID={} cmd={} chain={}'.format(
                             r['id'], pid, cmdline[:80], len(chain)))
-                        _record_interception('MainGuard:Agent', name or 'unknown', path or '',
+                        _record_interception('主防-Agent', name or 'unknown', path or '',
                                              threat_type=r['behavior'], confidence=90,
                                              engine='SevenAgent-Telemetry',
                                              action='terminated' if chain else 'reported',
@@ -14884,11 +16637,74 @@ class _SevenAgentHost:
         try:
             try:
                 m = json.loads(raw.decode('ascii', 'strict'))
-            except UnicodeDecodeError:
-                m = json.loads(raw.decode('utf-8', 'replace'))
+            except (UnicodeDecodeError, ValueError):
+                try:
+                    m = json.loads(raw.decode('utf-8', 'replace'), strict=False)
+                except ValueError:
+                    # SevenAgent 旧版 alert2 可能夹未转义引号/控制字符。
+                    # strict=False 只救字符串内部控制符；这里按 SevenAgent 固定字段
+                    # 结构做保守兜底解析，救回字段后仍走原有白名单/行为校验。
+                    txt = raw.decode('utf-8', 'replace')
+                    txt = ''.join(c if ord(c) >= 0x20 or c in '\n\r\t' else ' ' for c in txt)
+                    txt = txt.replace('\n', ' ').replace('\r', ' ')
+
+                    def _string_field(key, stops):
+                        tail = (r',\s*"(?:' + stops + r')"' if stops else r'\s*\}')
+                        mm = re.search(
+                            r'"' + key + r'"\s*:\s*"(.*?)"' + tail,
+                            txt, re.S)
+                        return mm.group(1) if mm else ''
+
+                    def _int_field(key):
+                        mm = re.search(r'"' + key + r'"\s*:\s*(-?\d+)', txt)
+                        return int(mm.group(1)) if mm else 0
+
+                    _known = 'pid|rule|behavior|family|module|detail|score|action|pid_unknown|chain_key|linked|cmd'
+                    fb = {
+                        'pid': _int_field('pid'),
+                        'score': _int_field('score'),
+                        'pid_unknown': _int_field('pid_unknown'),
+                        'linked': _int_field('linked'),
+                        'rule': _string_field('rule', _known),
+                        'behavior': _string_field('behavior', _known),
+                        'family': _string_field('family', _known),
+                        'module': _string_field('module', _known),
+                        'detail': _string_field('detail', 'score|action|pid_unknown|chain_key|linked|cmd'),
+                        'action': _string_field('action', ''),
+                        'chain_key': _string_field('chain_key', 'linked|cmd'),
+                        'cmd': _string_field('cmd', ''),
+                    }
+                    if fb.get('rule'):
+                        m = fb
+                    else:
+                        raise
             pid = int(m.get('pid', 0)); module = str(m.get('module', ''))
             rule = str(m.get('rule', '')); behavior = str(m.get('behavior', ''))
             family = str(m.get('family', 'Generic'))
+            # ETW 文件模式放行记录(v6 2026-12-02, 用户定义): C 端周期 batch(action=return),
+            # 主程序只增长事件数字 —— 日志/Event流/主界面全不写; 恶意才写全部三个面。
+            if str(m.get('action', '')) == 'return' or rule == 'Agent.File.Return':
+                try:
+                    _cnt = int(m.get('count', 1) or 1)
+                except Exception:
+                    _cnt = 1
+                if _cnt > 0:
+                    _g_agent_events_total[0] += _cnt
+                    _g_agent_return_total[0] += _cnt
+                return
+            # SevenAgent ETA 事件流: 每条 agent 消息入列(report/observe 面), 终止面由 _agent_finish 记
+            # 2026-12-01 用户要求: SevenAgent 的日志全部算事件(含 Agent.Elastic.*/Agent.Hook.* 弱信号,
+            # 撤销 2026-11-27 的事件流静默) —— 通知/日志的静默语义保持不变, 只放开事件流入列。
+            weak_family = rule.startswith('Agent.Elastic.') or rule.startswith('Agent.Hook.')
+            _record_agent_event(behavior or rule or family,
+                                '{}rule {}{} · module {}{} · score {}'.format(
+                                    '[weak] ' if weak_family else '',
+                                    rule or '-',
+                                    ' · ' + str(m.get('detail', '')) if m.get('detail') else '',
+                                    module or '-',
+                                    ' · cmd ' + str(m.get('cmd', ''))[:120] if m.get('cmd') else '',
+                                    int(m.get('score', 0) or 0)),
+                                pid=pid, score=int(m.get('score', 0) or 0), module=module)
             # v3 additive: PID not received -> silently record, no termination (conservative)
             if pid <= 0:
                 self._observe_agent_signal(m)
@@ -14899,11 +16715,11 @@ class _SevenAgentHost:
                     m, defer=(str(m.get('action', 'report')) == 'terminate'))
                 if str(m.get('action', 'report')) == 'terminate' and self._link_pending(
                         str(m.get('chain_key', '')), pid, module):
-                    _ch = self._agent_terminate(pid, module)
+                    _ch = self._agent_terminate(pid, module, force=int(m.get('score', 0) or 0) >= 100)
                     self._agent_finish(pid, module, 'Agent.Chain.' + rule, _ch)
                     _log('[SevenAgent][CHAIN][BLOCK] key={} PID={} chain={}'.format(
                         m.get('chain_key', ''), pid, len(_ch)))
-                    _record_interception('MainGuard:Agent', os.path.basename(module) or 'unknown', module,
+                    _record_interception('主防-Agent', os.path.basename(module) or 'unknown', module,
                                          threat_type=str(m.get('behavior', 'PendingChain')),
                                          confidence=90, engine='SevenAgent-ETW',
                                          action='terminated' if _ch else 'reported',
@@ -14916,14 +16732,16 @@ class _SevenAgentHost:
                 path = self._image(pid)
                 reason = 'MainGuard:Behavior.SuspiciousSideload.' + (family if family in ('SilverFox','Generic') else 'Generic')
                 rm = getattr(self.parent, '_realtime_monitor', None)
-                chain = rm._terminate_chain(pid, os.path.basename(path), path, full=True) if rm else []
+                chain = self._agent_terminate(pid, path) if rm else []
                 self._agent_finish(pid, path, reason, chain)
                 _log('[SevenAgent][ETW][BLOCK] {} PID={} module={} chain={}'.format(reason, pid, module, len(chain)))
-                _record_interception('MainGuard:Behavior', os.path.basename(path), path, threat_type=reason,
+                _record_interception('主防-侧载链', os.path.basename(path), path, threat_type=reason,
                                      confidence=95, engine='SevenAgent-ETW',
                                      action='terminated' if chain else 'reported',
                                      extra='rule={} behavior={} family={} module={} PID:{}'.format(rule, behavior, family, module, pid))
-                _edr_add_event(pid, os.path.basename(path), path, 'ioa', 25, reason + ' ' + behavior)
+                _edr_add_event(pid, os.path.basename(path), path, 'ioa', 25,
+                               '{} {} | behavior: {} | cmd: {}'.format(
+                                   reason, behavior, behavior, str(m.get('cmd', ''))[:160]))
                 _edr_report_chain(pid, os.path.basename(path), path, [(reason, 25), (behavior, 0)],
                                   action='terminated' if chain else 'reported')
                 return
@@ -14937,7 +16755,7 @@ class _SevenAgentHost:
             host = self._image(pid)
             h = os.path.normcase(host)
             if not host or ('\\sevenagent\\' in h or '\\sevenendpointsecurity\\' in h or h.endswith('\\sevenendpoint.exe')):
-                raise ValueError('mutual exemption')
+                return          # 互斥豁免/无效 pid: 静默丢弃, 不刷日志
             detail = str(m.get('detail', ''))
             score = int(m.get('score', v2['score']))
             action = str(m.get('action', 'report'))
@@ -14947,15 +16765,17 @@ class _SevenAgentHost:
             # DefenseMode channel exception (confirmed 2026-11-14): SevenAgent ETW alerts are
             # main-guard behaviour interception, NOT gated by "process interception disabled".
             # DefenseMode semantics for every other path stay exactly as they were.
-            chain = self._agent_terminate(pid, host) if terminate else []
+            chain = self._agent_terminate(pid, host, force=bool(terminate)) if terminate else []
             if terminate:
                 self._agent_finish(pid, host, reason, chain)
             _log('[SevenAgent][ETW][{}] {} PID={} score={} chain={}'.format('BLOCK' if terminate else 'REPORT', reason, pid, score, len(chain)))
-            _record_interception('MainGuard:Agent', os.path.basename(host), host, threat_type=behavior,
+            _record_interception('主防-Agent', os.path.basename(host), host, threat_type=behavior,
                                  confidence=90, engine='SevenAgent-ETW',
                                  action='terminated' if chain else 'reported',
                                  extra='rule={} detail={} score={} PID:{}'.format(rule, detail, score, pid))
-            _edr_add_event(pid, os.path.basename(host), host, 'ioa', min(score, 40) if not terminate else 40, reason + ' ' + detail)
+            _edr_add_event(pid, os.path.basename(host), host, 'ioa', min(score, 40) if not terminate else 40,
+                           '{} {} | behavior: {} | cmd: {}'.format(
+                               reason, detail, behavior, str(m.get('cmd', ''))[:160]))
             if terminate:
                 _edr_report_chain(pid, os.path.basename(host), host, [(reason, 40), (behavior, 0)], action='terminated')
         except Exception as e:
@@ -14979,12 +16799,40 @@ class _SevenAgentHost:
         if os.path.basename(m).lower() not in {'version.dll','winmm.dll','dbghelp.dll','dxgi.dll','d3d9.dll','d3d11.dll','winhttp.dll','wintrust.dll','usp10.dll'}: return False
         return os.path.basename(h).lower() in {'rundll32.exe','regsvr32.exe','mshta.exe','installutil.exe','control.exe'}
 
+# ===== 监控模式选择(config.json): ETW / WMI&PEB =====
+# 规则: ETW 与 WMI&PEB 不允许同时为 0(读到则自动纠正为 WMI&PEB=1); 允许同时为 1; 默认 ETW=0/WMI&PEB=1。
+# ETW 关闭时不启动 SevenAgent 内核监控会话, 纯靠主程序 WMI 轮询 + PEB 镂空检测(保守稳定)。
+_MONITOR_CONFIG_JSON = os.path.join(BASE_DIR, 'config.json')
+g_etw_enabled = False
+g_wmipeb_enabled = True
+
+def _load_monitor_mode():
+    """读取 config.json 的 ETW / WMI&PEB 开关。返回 (etw_on, wmipeb_on)。"""
+    global g_etw_enabled, g_wmipeb_enabled
+    etw, wmipeb = False, True
+    try:
+        with open(_MONITOR_CONFIG_JSON, 'r', encoding='utf-8') as f:
+            d = json.load(f)
+        etw = bool(int(d.get('ETW', 0)))
+        wmipeb = bool(int(d.get('WMI&PEB', 1)))
+    except Exception as e:
+        _log('[模式] config.json 读取失败: {} (回退默认 ETW=0 / WMI&PEB=1)'.format(e))
+        etw, wmipeb = False, True
+    if not etw and not wmipeb:
+        _log('[模式] 不允许 ETW 与 WMI&PEB 同时关闭, 自动纠正为 WMI&PEB=1')
+        wmipeb = True
+    g_etw_enabled, g_wmipeb_enabled = etw, wmipeb
+    _log('[模式] 监控模式: ETW={} WMI&PEB={} (config.json)'.format(
+        1 if etw else 0, 1 if wmipeb else 0))
+    return etw, wmipeb
+
 _g_seven_agent = None
 
-def _start_seven_agent(parent):
+def _start_seven_agent(parent, hook_only=False):
     global _g_seven_agent
     if _g_seven_agent is None:
         _g_seven_agent = _SevenAgentHost(parent)
+    _g_seven_agent.hook_only = hook_only
     _g_seven_agent.start()
 
 def _stop_seven_agent():
