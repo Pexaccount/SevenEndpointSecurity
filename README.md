@@ -34,6 +34,10 @@
   （此开源版本为最新上传的版本，但“最新上传不等于最新”；旧版已被遗弃、删除）
 - 由于代码维护性太差（屎山），可以用拆分器把模块拆开查看
 
+- 拓补链展示
+<img width="1811" height="576" alt="image" src="https://github.com/user-attachments/assets/ba5ab863-36d5-4787-94e8-3e17fb1e554f" />
+
+
 ---
 
 ## SevenEngine
