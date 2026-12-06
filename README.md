@@ -1,6 +1,6 @@
 # SevenEndpointSecurity
 
-- SevenEndpointSecurity 是一个运行于 Windows 用户态、结合 EPP 与 EDR 能力的开源终端安全项目。
+- SevenEndpointSecurity 是一个运行于 Windows 用户态&内核态、结合 EPP 与 EDR 能力的开源终端安全项目。
 - 所需环境：Windows10/11 x64，管理员权限，Webview运行库
 
 ## 注意事项
@@ -23,12 +23,13 @@
 
 ## 架构说明
 
-由Python和C语言编写，用户态杀毒软件，未使用不稳定的驱动内核。
+由Python和C语言编写，用户态杀毒软件，使用了稳定的SevenEDRDriver。
 本杀毒软件的拦截构建分为 **EDR** 和 **Endpoint**
 
 - 动态分析和静态拦截
 - 加入ABD感染保护
 - 加入Behavior EDR
+- 内核态Behavior Driver，MiniFilter回调。
 - 加入了C语言的SevenAgent行为保护和更多规则，ETW事件流和WMI实时回调
   （此开源版本为最新上传的版本，但“最新上传不等于最新”；旧版已被遗弃、删除）
 - 由于代码维护性太差（屎山），可以用拆分器把模块拆开查看
