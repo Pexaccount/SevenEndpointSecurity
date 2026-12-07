@@ -1,21 +1,34 @@
-MIT License
+SevenSecurity Non-Commercial Open Source License
 
-Copyright (c) 2026 Pexaccount
+Version 1.0
+Copyright © 2026 NewEraStudio – NES. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+SevenSecurity is a project of NewEraStudio – NES (the “Development Organization”).
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. Grant and Conditions
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Subject to the terms of this License, the SevenSecurity software products, source code, and related materials (collectively, the “Software Products” and “Source Code”) may generally be referenced, used, and redistributed, provided that this License is included with any such reference, use, or redistribution. The Development Organization shall not bear any liability for any claims, damages, losses, or other consequences arising from or relating to the reference, use, or redistribution of the Software Products or Source Code.
+
+For purposes of this License, “Core Technology” means the core technical components, designs, methods, and related technology embodied in or used by the Software Products or Source Code. “Related Functionality” means any functionality of, or derived from, the Software Products, Source Code, or Core Technology.
+
+2. Ownership and Restrictions
+
+The Software Products, Source Code, and Core Technology, including all intellectual property rights therein, are and remain the property of the Development Organization. You are prohibited from using the Software Products, Source Code, or Core Technology, in whole or in part, to file, register, or claim any patent or trademark.
+
+Commercial use is permitted. However, you may not commercially sell, charge fees for, or otherwise monetize the Related Functionality in any form, including but not limited to paid distribution, paid licensing, paid hosting, paid access, or paid services relating to the Related Functionality.
+
+3. Individual Use
+
+Individuals may use, invoke, adapt, and otherwise utilize the Software Products, Source Code, and Core Technology. However, the Related Functionality may not be sold, charged for, or otherwise monetized in any form.
+
+4. Feedback and Conduct
+
+If you encounter issues while using the Software Products, Source Code, or Core Technology, you should provide feedback through appropriate channels. You must not defame, disparage, or otherwise maliciously demean the Development Organization or its works in any form.
+
+5. Enforcement
+
+If you violate the material prohibitions of this License, the Development Organization reserves the right to pursue liability to the fullest extent permitted by law, including but not limited to public disclosure of relevant information, demands and claims, reporting to competent authorities, and seeking legal assistance.
+
+6. No Warranty; Limitation of Liability
+
+THE SOFTWARE PRODUCTS, SOURCE CODE, AND CORE TECHNOLOGY ARE PROVIDED “AS IS” AND “AS AVAILABLE,” WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED. TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE DEVELOPMENT ORGANIZATION SHALL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR OTHER DAMAGES ARISING OUT OF OR RELATING TO THIS LICENSE OR THE USE OF THE SOFTWARE PRODUCTS, SOURCE CODE, OR CORE TECHNOLOGY.
