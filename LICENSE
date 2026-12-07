@@ -1,34 +1,80 @@
-SevenSecurity Non-Commercial Open Source License
-
-Version 1.0
+SevenSecurity Non-Commercial Source License
+Version 1.1
 Copyright © 2026 NewEraStudio – NES. All rights reserved.
 
-SevenSecurity is a project of NewEraStudio – NES (the “Development Organization”).
+This License is a source-available, non-commercial source license. It is not an OSI-approved open source license.
 
-1. Grant and Conditions
+1. Definitions
 
-Subject to the terms of this License, the SevenSecurity software products, source code, and related materials (collectively, the “Software Products” and “Source Code”) may generally be referenced, used, and redistributed, provided that this License is included with any such reference, use, or redistribution. The Development Organization shall not bear any liability for any claims, damages, losses, or other consequences arising from or relating to the reference, use, or redistribution of the Software Products or Source Code.
+1.1 “Development Organization” means NewEraStudio – NES.
 
-For purposes of this License, “Core Technology” means the core technical components, designs, methods, and related technology embodied in or used by the Software Products or Source Code. “Related Functionality” means any functionality of, or derived from, the Software Products, Source Code, or Core Technology.
+1.2 “Software” means the SevenSecurity software products, source code, documentation, and related materials made available by the Development Organization under this License.
 
-2. Ownership and Restrictions
+1.3 “Modified Version” means any modification, adaptation, derivative work, or combined work based on the Software.
 
-The Software Products, Source Code, and Core Technology, including all intellectual property rights therein, are and remain the property of the Development Organization. You are prohibited from using the Software Products, Source Code, or Core Technology, in whole or in part, to file, register, or claim any patent or trademark.
+1.4 “Core Technology” means the technical methods, algorithms, architectures, designs, and know-how embodied in the Software, excluding any independent technology developed by You without use of the Software.
 
-Commercial use is permitted. However, you may not commercially sell, charge fees for, or otherwise monetize the Related Functionality in any form, including but not limited to paid distribution, paid licensing, paid hosting, paid access, or paid services relating to the Related Functionality.
+1.5 “Internal Commercial Use” means use of the Software or a Modified Version within an organization for its own internal business operations, provided that the Software or Modified Version is not distributed, hosted, licensed, or otherwise provided to third parties for a fee.
 
-3. Individual Use
+1.6 “Paid Monetization” means selling, licensing, charging fees for, or otherwise monetizing access to the Software or a Modified Version, including paid distribution, paid hosting, paid SaaS, paid access, or paid provision of substantially the same functionality as the Software or a Modified Version. Paid Monetization does not include Internal Commercial Use, free distribution, free SaaS, or fees for independent services that are not primarily fees for access to or distribution of the Software or a Modified Version.
 
-Individuals may use, invoke, adapt, and otherwise utilize the Software Products, Source Code, and Core Technology. However, the Related Functionality may not be sold, charged for, or otherwise monetized in any form.
+2. Grant
 
-4. Feedback and Conduct
+Subject to this License, the Development Organization grants You a worldwide, non-exclusive, royalty-free, perpetual, and irrevocable license, for each version of the Software made available under this License, to:
 
-If you encounter issues while using the Software Products, Source Code, or Core Technology, you should provide feedback through appropriate channels. You must not defame, disparage, or otherwise maliciously demean the Development Organization or its works in any form.
+(a) reference, reproduce, use, and deploy the Software;
+(b) modify and create Modified Versions;
+(c) distribute the Software and Modified Versions in source or object form;
+(d) use the Software and Modified Versions for Internal Commercial Use; and
+(e) make the Software or a Modified Version available as a free SaaS or free hosted service.
 
-5. Enforcement
+This grant is irrevocable for each version, provided that You comply with this License. The Development Organization may adopt different terms for future versions; such changes do not affect rights granted for previously released versions.
 
-If you violate the material prohibitions of this License, the Development Organization reserves the right to pursue liability to the fullest extent permitted by law, including but not limited to public disclosure of relevant information, demands and claims, reporting to competent authorities, and seeking legal assistance.
+3. Conditions and Restrictions
 
-6. No Warranty; Limitation of Liability
+3.1 You must include a copy of this License with any distribution of the Software or a Modified Version, and preserve all copyright, license, and attribution notices.
 
-THE SOFTWARE PRODUCTS, SOURCE CODE, AND CORE TECHNOLOGY ARE PROVIDED “AS IS” AND “AS AVAILABLE,” WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED. TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE DEVELOPMENT ORGANIZATION SHALL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR OTHER DAMAGES ARISING OUT OF OR RELATING TO THIS LICENSE OR THE USE OF THE SOFTWARE PRODUCTS, SOURCE CODE, OR CORE TECHNOLOGY.
+3.2 You may not engage in Paid Monetization of the Software or a Modified Version.
+
+3.3 You may not use the Software, Modified Version, or Core Technology to file, register, or claim any patent or trademark.
+
+3.4 You may not impose additional legal terms that restrict recipients’ rights under this License.
+
+4. Modifications and Redistribution
+
+You may modify the Software and redistribute Modified Versions, provided that:
+(a) this License is included;
+(b) notices are preserved; and
+(c) the redistribution is not part of Paid Monetization.
+
+5. SaaS and Commercial Use
+
+Internal Commercial Use is permitted. Free SaaS and free hosted deployment are permitted if this License and notices are made available and the deployment is not part of Paid Monetization. Paid SaaS, paid hosting, paid access, paid licensing, and paid distribution of the Software or a Modified Version are prohibited.
+
+6. Feedback, Criticism, and Reporting
+
+You are encouraged, but not required, to report issues through the project’s appropriate channels. Nothing in this License restricts good-faith criticism, review, comparison, security research, interoperability testing, or lawful reporting. This License does not require You to refrain from expressing negative opinions about the Software.
+
+7. Term and Termination
+
+This License applies for each version as described in Section 2. If You materially breach this License, Your rights under this License terminate automatically. Upon termination, You must cease use and distribution, except that recipients who received copies from You in compliance with this License may continue under this License. Sections concerning ownership, disclaimers, limitation of liability, and enforcement survive termination.
+
+8. Enforcement
+
+If You violate this License, the Development Organization may pursue remedies permitted by applicable law, including injunctive relief, damages, takedown requests, reports to competent authorities, and legal assistance. The Development Organization will not publicly disclose personal information as an enforcement remedy except as required by law or court order.
+
+9. Ownership
+
+The Software, Modified Versions, and Core Technology, including all intellectual property rights therein, are and remain the property of the Development Organization. This License grants only the rights expressly stated herein.
+
+10. No Warranty
+
+THE SOFTWARE AND MODIFIED VERSIONS ARE PROVIDED “AS IS” AND “AS AVAILABLE,” WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, AND NON-INFRINGEMENT.
+
+11. Limitation of Liability
+
+TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE DEVELOPMENT ORGANIZATION SHALL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR OTHER DAMAGES ARISING OUT OF OR RELATING TO THIS LICENSE OR THE USE OF THE SOFTWARE OR MODIFIED VERSIONS.
+
+12. General
+
+If any provision is held unenforceable, the remaining provisions remain in effect. This License is governed by the laws applicable to the Development Organization’s principal place of business, unless mandatory law provides otherwise.
