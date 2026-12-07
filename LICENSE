@@ -1,5 +1,5 @@
 SevenSecurity Non-Commercial Source License
-Version 1.1
+Version 1.2
 Copyright © 2026 NewEraStudio – NES. All rights reserved.
 
 This License is a source-available, non-commercial source license. It is not an OSI-approved open source license.
@@ -10,13 +10,13 @@ This License is a source-available, non-commercial source license. It is not an 
 
 1.2 “Software” means the SevenSecurity software products, source code, documentation, and related materials made available by the Development Organization under this License.
 
-1.3 “Modified Version” means any modification, adaptation, derivative work, or combined work based on the Software.
+1.3 “Modified Version” means any modification, adaptation, derivative work, or combined work based on the Software, in whole or in part.
 
 1.4 “Core Technology” means the technical methods, algorithms, architectures, designs, and know-how embodied in the Software, excluding any independent technology developed by You without use of the Software.
 
 1.5 “Internal Commercial Use” means use of the Software or a Modified Version within an organization for its own internal business operations, provided that the Software or Modified Version is not distributed, hosted, licensed, or otherwise provided to third parties for a fee.
 
-1.6 “Paid Monetization” means selling, licensing, charging fees for, or otherwise monetizing access to the Software or a Modified Version, including paid distribution, paid hosting, paid SaaS, paid access, or paid provision of substantially the same functionality as the Software or a Modified Version. Paid Monetization does not include Internal Commercial Use, free distribution, free SaaS, or fees for independent services that are not primarily fees for access to or distribution of the Software or a Modified Version.
+1.6 “Paid Monetization” means selling, licensing for a fee, charging fees for, or otherwise monetizing access to or use of the Software or a Modified Version, including paid distribution, paid hosting, paid SaaS, paid access, paid provision, or paid sublicensing; and charging a fee for a product or service that incorporates or is based on the Software or a Modified Version and provides substantially the same functionality as the Software or that Modified Version. Paid Monetization also includes accepting fees, commissions, advertising revenue, data-sale proceeds, or other consideration that is primarily attributable to access to or use of the Software or a Modified Version, or that is used to circumvent the prohibition on Paid Monetization. Paid Monetization does not include Internal Commercial Use, free distribution, free SaaS, or fees for independent services that are not primarily fees for access to, use of, or distribution of the Software or a Modified Version; provided that any fee for customization, integration, support, or hosting that is primarily consideration for delivery or use of a Modified Version constitutes Paid Monetization.
 
 2. Grant
 
@@ -30,7 +30,7 @@ Subject to this License, the Development Organization grants You a worldwide, no
 
 This grant is irrevocable for each version, provided that You comply with this License. The Development Organization may adopt different terms for future versions; such changes do not affect rights granted for previously released versions.
 
-The grant in this Section 2 is irrevocable except as expressly provided in Section 7, and is subject to Section 7.
+The grant in this Section 2 is irrevocable except as expressly provided in Section 7, and is subject to Section 7. No trademark license is granted under this License.
 
 3. Conditions and Restrictions
 
@@ -40,18 +40,24 @@ The grant in this Section 2 is irrevocable except as expressly provided in Secti
 
 3.3 You may not use the Software, Modified Version, or Core Technology to file, register, or claim any patent or trademark.
 
-3.4 You may not impose additional legal terms that restrict recipients’ rights under this License.
+3.4 You may not impose additional legal terms that restrict recipients’ rights under this License or that permit Paid Monetization.
+
+3.5 Any Modified Version You distribute must be licensed under this License as a whole.
 
 4. Modifications and Redistribution
 
 You may modify the Software and redistribute Modified Versions, provided that:
+
 (a) this License is included;
-(b) notices are preserved; and
-(c) the redistribution is not part of Paid Monetization.
+(b) copyright, license, and attribution notices are preserved;
+(c) the redistribution is not part of Paid Monetization; and
+(d) the Modified Version is distributed under this License as a whole, and recipients receive the same rights granted under this License.
 
 5. SaaS and Commercial Use
 
-Internal Commercial Use is permitted. Free SaaS and free hosted deployment are permitted if this License and notices are made available and the deployment is not part of Paid Monetization. Paid SaaS, paid hosting, paid access, paid licensing, and paid distribution of the Software or a Modified Version are prohibited.
+Internal Commercial Use is permitted. Free SaaS and free hosted deployment are permitted if this License and notices are made available and the deployment is not part of Paid Monetization. A free SaaS deployment that generates advertising revenue, data-sale proceeds, or similar consideration primarily attributable to access to or use of the Software or a Modified Version constitutes Paid Monetization.
+
+Paid SaaS, paid hosting, paid access, paid licensing, and paid distribution of the Software or a Modified Version are prohibited.
 
 6. Feedback, Criticism, and Reporting
 
@@ -78,6 +84,7 @@ If You violate this License, the Development Organization may pursue remedies pe
 9.2 You retain ownership of your independently created modifications to the extent they do not incorporate the Software or Core Technology. However, any Modified Version as a whole, and any use or distribution of it, remains subject to this License.
 
 9.3 You must not:
+
 (a) remove, obscure, or alter any copyright, license, or attribution notices;
 (b) falsely claim that a Modified Version is your original work, is endorsed by the Development Organization, or is an official version of the Software;
 (c) describe a Modified Version in a way that misrepresents its origin or relationship to the Software; or
@@ -85,7 +92,9 @@ If You violate this License, the Development Organization may pursue remedies pe
 
 9.4 If a Modified Version is substantially a substitute for the Software and is provided for a fee, it constitutes Paid Monetization regardless of whether You claim it as your own work.
 
-9.5 This License grants only the rights expressly stated herein.
+9.5 This License grants only the rights expressly stated herein. No patent license is granted by implication or estoppel.
+
+9.6 Third-Party Components. If the Software contains third-party components governed by separate licenses, those licenses continue to apply to those components. This License does not override them. If a third-party license conflicts with this License, the third-party license governs for that component, and You must comply with it.
 
 10. No Warranty
 
@@ -97,4 +106,4 @@ TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE DEVELOPMENT ORGANIZATION SHALL NOT B
 
 12. General
 
-If any provision is held unenforceable, the remaining provisions remain in effect. This License is governed by the laws applicable to the Development Organization’s principal place of business, unless mandatory law provides otherwise.
+If any provision is held unenforceable, the remaining provisions remain in effect. This License is governed by the laws of [Insert Jurisdiction, e.g., the People’s Republic of China], unless mandatory law provides otherwise.
