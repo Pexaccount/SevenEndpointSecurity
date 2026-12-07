@@ -30,6 +30,8 @@ Subject to this License, the Development Organization grants You a worldwide, no
 
 This grant is irrevocable for each version, provided that You comply with this License. The Development Organization may adopt different terms for future versions; such changes do not affect rights granted for previously released versions.
 
+The grant in this Section 2 is irrevocable except as expressly provided in Section 7, and is subject to Section 7.
+
 3. Conditions and Restrictions
 
 3.1 You must include a copy of this License with any distribution of the Software or a Modified Version, and preserve all copyright, license, and attribution notices.
@@ -55,9 +57,15 @@ Internal Commercial Use is permitted. Free SaaS and free hosted deployment are p
 
 You are encouraged, but not required, to report issues through the project’s appropriate channels. Nothing in this License restricts good-faith criticism, review, comparison, security research, interoperability testing, or lawful reporting. This License does not require You to refrain from expressing negative opinions about the Software.
 
-7. Term and Termination
+7. Term and Termination; Cure Period
 
-This License applies for each version as described in Section 2. If You materially breach this License, Your rights under this License terminate automatically. Upon termination, You must cease use and distribution, except that recipients who received copies from You in compliance with this License may continue under this License. Sections concerning ownership, disclaimers, limitation of liability, and enforcement survive termination.
+7.1 If You materially breach this License, the Development Organization will provide written notice describing the breach. Your rights under this License will terminate if You fail to cure the breach within 30 days after receiving such notice.
+
+7.2 For willful infringement or unauthorized Paid Monetization, the Development Organization may terminate this License immediately upon written notice.
+
+7.3 Termination is limited to the breaching party. Recipients who received the Software or a Modified Version from You in compliance with this License may continue to use and distribute the Software or such Modified Version under this License.
+
+7.4 Upon termination, the breaching party must cease use and distribution, except as necessary to comply with applicable law or as expressly permitted in Section 7.3. Sections concerning ownership, disclaimers, limitation of liability, and enforcement survive termination.
 
 8. Enforcement
 
@@ -65,7 +73,19 @@ If You violate this License, the Development Organization may pursue remedies pe
 
 9. Ownership
 
-The Software, Modified Versions, and Core Technology, including all intellectual property rights therein, are and remain the property of the Development Organization. This License grants only the rights expressly stated herein.
+9.1 The Software and Core Technology, including all intellectual property rights therein, are and remain the property of the Development Organization.
+
+9.2 You retain ownership of your independently created modifications to the extent they do not incorporate the Software or Core Technology. However, any Modified Version as a whole, and any use or distribution of it, remains subject to this License.
+
+9.3 You must not:
+(a) remove, obscure, or alter any copyright, license, or attribution notices;
+(b) falsely claim that a Modified Version is your original work, is endorsed by the Development Organization, or is an official version of the Software;
+(c) describe a Modified Version in a way that misrepresents its origin or relationship to the Software; or
+(d) use a Modified Version to circumvent the restrictions on Paid Monetization.
+
+9.4 If a Modified Version is substantially a substitute for the Software and is provided for a fee, it constitutes Paid Monetization regardless of whether You claim it as your own work.
+
+9.5 This License grants only the rights expressly stated herein.
 
 10. No Warranty
 
