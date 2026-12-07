@@ -84,6 +84,13 @@ _INT_TYPE_EN = {
     '实时扫描拦截': 'Realtime Scan Intercept',
     '实时扫描放行': 'Realtime Scan Released',
     '策略自动修复': 'Policy Auto Repair',
+    '可疑文件虚拟化': 'Suspect File Virtualization',
+    '回溯处置(释放者追杀)': 'Retroactive Disposition (Dropper Hunt)',
+    '威胁标签移除': 'Threat Tag Removed',
+    '控制台清除威胁': 'Console Threat Removal',
+    '控制台自动隔离': 'Console Auto Quarantine',
+    '虚拟化失败终止': 'Virtualization Failed - Terminated',
+    '进程拦截(看门狗)': 'Process Intercept (Watchdog)',
 }
 
 def _record_interception(record_type, name, path, threat_type='', confidence=0, engine='', action='terminated', extra=''):
@@ -232,6 +239,59 @@ if getattr(sys, 'frozen', False):
 else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LINE_REPORT_DIR = os.path.join(BASE_DIR, 'Line')
+
+def _chain_report_lookup(pid=0, name='', limit=10):
+    """按 PID / 进程名查最近的攻击链报告(新->旧)。
+    只按 PID 查不够用: 告警通知(拦截记录镜像)的 pid 常常是 0, 且报告文件名用的是
+    报告发起进程的 PID(可能与弹窗里的 PID 不同) —— 名称兜底保证"打开攻击链"可用。"""
+    out = []
+    try:
+        if not os.path.isdir(LINE_REPORT_DIR):
+            return out
+        files = []
+        for f in os.listdir(LINE_REPORT_DIR):
+            if f.startswith('chain_') and f.endswith('.html'):
+                fp = os.path.join(LINE_REPORT_DIR, f)
+                try:
+                    files.append((os.path.getmtime(fp), f, fp))
+                except Exception:
+                    continue
+        files.sort(reverse=True)
+        try:
+            _p = int(pid or 0)
+        except Exception:
+            _p = 0
+
+        def _item(mt, f):
+            return {'file': f, 'mtime': time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(mt))}
+        if _p > 0:
+            pref = 'chain_{}_'.format(_p)
+            for mt, f, fp in files:
+                if not f.startswith(pref):
+                    continue
+                out.append(_item(mt, f))
+                if len(out) >= limit:
+                    return out
+        _nm = str(name or '').strip()
+        if out or not _nm:
+            return out[:limit]
+        _esc = _html_esc(_nm)
+        for mt, f, fp in files[:40]:
+            try:
+                with open(fp, 'r', encoding='utf-8', errors='replace') as fh:
+                    head = fh.read(262144)     # 报告 <head> 里内联了整段 CSS, 必须越过它找 header
+            except Exception:
+                continue
+            m = re.search(r'<b>(.*?)</b>', head, re.S)
+            got = (m.group(1).strip() if m else '')
+            if got and (got == _nm or got == _esc or got.lower() == _nm.lower()):
+                out.append(_item(mt, f))
+                if len(out) >= limit:
+                    break
+        return out[:limit]
+    except Exception:
+        return out
+
 _EXEC_EXTS_G = ('.exe', '.dll', '.sys', '.ps1', '.vbs', '.js', '.bat', '.cmd', '.scr', '.com', '.ocx', '.msi', '.py', '.pyw')
 _re_cmd_script = re.compile(
     r'\\(cmd|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32|msbuild|installutil)\.exe', re.I)
@@ -346,12 +406,14 @@ def _edr_add_event(pid, name, path, etype, points=None, detail=''):
                     _pd[_dk] = now
                     if len(_pd) > 400:
                         rec['point_dedup'] = {k: t for k, t in _pd.items() if now - t < 300}
-                    _n = sum(1 for _, et, _, _pts in rec['events'] if et == etype and _pts > 0)
+                    _n = sum(1 for _ev in rec['events'] if _ev[1] == etype and _ev[3] > 0)
                     if _n >= 4:
                         points = 0
             if points > 0:
                 rec['score'] += points
-            rec.setdefault('events', []).append((now, etype, str(detail)[:300], points))
+            # 事件元组第5位=实际执行进程(origin): 分数/事件都记在链主账本, 溯源报告据此
+            # 把每条行为还原到做这件事的进程卡片上(否则子进程卡片永远空白)。
+            rec.setdefault('events', []).append((now, etype, str(detail)[:300], points, int(origin_pid or 0)))
             if len(rec['events']) > 400:
                 rec['events'] = rec['events'][-400:]
             score = rec['score']
@@ -464,7 +526,8 @@ def _ioa_chain_events_window(root_pid, window):
         with _g_edr_scores_lock:
             rec = _g_edr_scores.get(int(root_pid or 0)) or {}
             now = time.time()
-            for ts, et, det, _pt in (rec.get('events') or []):
+            for _ev in (rec.get('events') or []):
+                ts, et, det, _pt = _ev[0], _ev[1], _ev[2], _ev[3]
                 if _pt > 0 and now - ts <= window:
                     out.append((ts, et, det))
     except Exception:
@@ -1092,662 +1155,935 @@ def _edr_mark_ledger_exit(pid):
     except Exception:
         pass
 
-def _edr_get_chain_events(pid, name, path, extra_events=None):
-    """汇总溯源事件: 账本事件 + 传入事件 + 行为链动作。返回 [(time, etype, desc, points)]。"""
-    rows = []
+def _chain_related_processes(name, path, window=300):
+    """收集同一次事件里被拦截/记账的相关进程(同名或同镜像路径, 限时间窗)。
+    silverfox 这类样本每次启动都是新 PID, 行为树里各自为根 -> 旧报告把这些 PID 的
+    拦截记录全塞进链主一张卡片。把它们收成独立进程节点, 报告才能画出多进程分支。"""
+    out = {}
+    now = time.time()
+    _nm = str(name or '').strip().lower()
+    _pth = os.path.normcase(str(path or '')).strip()
+    # "Unknown.exe" 这类通用名不能当关联依据(会把无关链并进来), 只认路径
+    _name_ok = bool(_nm) and _nm not in ('unknown.exe', 'unknown', '?', 'n/a')
+    if not _name_ok and not _pth:
+        return out
+    try:
+        with _g_intercept_lock:
+            recs = list(_g_intercept_records)[-400:]
+    except Exception:
+        recs = []
+    for r in recs:
+        try:
+            _ts = float(r.get('time') or 0)
+            if now - _ts > window:
+                continue
+            _rn = str(r.get('name') or '').strip().lower()
+            _rp = os.path.normcase(str(r.get('path') or '')).strip()
+            if not ((_name_ok and _rn and _rn == _nm) or (_pth and _rp and _rp == _pth)):
+                continue
+            m = re.search(r'PID:(\d+)', str(r.get('extra') or ''))
+            if not m:
+                continue
+            _p = int(m.group(1))
+            if _p <= 0:
+                continue
+            d = out.setdefault(_p, {'pid': _p, 'name': r.get('name') or '',
+                                    'path': r.get('path') or '', 'ts': _ts})
+            d['ts'] = max(float(d.get('ts') or 0), _ts)
+        except Exception:
+            continue
     try:
         with _g_edr_scores_lock:
-            rec = _g_edr_scores.get(int(pid or 0)) or {}
-            for ts, et, det, pt in (rec.get('events') or [])[-200:]:
-                rows.append((ts, et, "[{}] {}".format(et, det), pt))
+            items = list(_g_edr_scores.items())
+        for k, rec in items:
+            if not isinstance(k, int) or k <= 0:
+                continue
+            _rn = str(rec.get('name') or '').strip().lower()
+            _rp = os.path.normcase(str(rec.get('path') or '')).strip()
+            if not ((_name_ok and _rn and _rn == _nm) or (_pth and _rp and _rp == _pth)):
+                continue
+            _ets = [e[0] for e in (rec.get('events') or []) if e and e[0]]
+            _ts = max(_ets) if _ets else 0
+            if _ts and now - float(_ts) > window:
+                continue
+            d = out.setdefault(k, {'pid': k, 'name': rec.get('name') or '',
+                                   'path': rec.get('path') or '', 'ts': _ts})
+            d['ts'] = max(float(d.get('ts') or 0), float(_ts or 0))
     except Exception:
         pass
-    if extra_events:
-        for ev in extra_events:
-            try:
-                if isinstance(ev, (int, float, str)):      # 防御: 裸数字/字符串不成元组, 不当事件
+    return out
+
+
+def _edr_get_chain_events(pid, name, path, extra_events=None, related_pids=None):
+    """汇总溯源事件: 账本(链主+链上各进程) + 传入事件 + 行为链动作 + 拦截记录。
+    返回 [{'ts','et','det','pt','org','name','path'}]。
+    org = 实际执行该行为的进程 —— 分数/事件都记在链主账本里, 报告靠它把每条行为
+    还原到对应进程卡片上。"""
+    rows = []
+    pids = set()
+    try:
+        _ip = int(pid or 0)
+    except Exception:
+        _ip = 0
+    if _ip > 0:
+        pids.add(_ip)
+    for _p in (related_pids or []):
+        try:
+            _v = int(_p or 0)
+        except Exception:
+            continue
+        if _v > 0:
+            pids.add(_v)
+    try:
+        _root = int(_edr_root_pid(_ip) or 0)
+    except Exception:
+        _root = 0
+    if _root > 0:
+        pids.add(_root)
+    # 1) EDR 账本事件(链主账本 + 链上各进程账本)
+    try:
+        with _g_edr_scores_lock:
+            recs = [(k, dict(_g_edr_scores.get(k) or {})) for k in pids]
+        for k, rec in recs:
+            for ev in (rec.get('events') or [])[-200:]:
+                try:
+                    ts, et, det, pt = ev[0], ev[1], ev[2], ev[3]
+                except Exception:
                     continue
-                if len(ev) == 3:
-                    d, et, pt = ev
-                else:
-                    d, pt = ev[0], ev[1]
-                    et = 'violation'
-                rows.append((time.time(), str(et), str(d), int(pt or 0)))
-            except Exception:
+                org = k
+                try:
+                    if len(ev) > 4 and ev[4]:
+                        org = int(ev[4])
+                except Exception:
+                    pass
+                rows.append({'ts': ts or 0, 'et': str(et or ''), 'pt': int(pt or 0),
+                             'det': '[{}] {}'.format(et, det), 'org': int(org),
+                             'name': rec.get('name') or '', 'path': rec.get('path') or '',
+                             'src': 'ledger'})
+    except Exception:
+        pass
+    # 2) 调用方传入的事件(例如"评分达阈值, 整链已回滚")
+    for ev in (extra_events or []):
+        try:
+            if isinstance(ev, (int, float, str)):
                 continue
+            if len(ev) == 3:
+                d, et, pt = ev
+            else:
+                d, pt = ev[0], ev[1]
+                et = 'violation'
+            rows.append({'ts': time.time(), 'et': str(et), 'pt': int(pt or 0),
+                         'det': str(d), 'org': _ip, 'name': str(name or ''),
+                         'path': str(path or ''), 'src': 'extra'})
+        except Exception:
+            continue
+    # 3) 行为链动作(进程出现/模块加载/处置)
     try:
         with _g_behavior_lock:
-            node = _g_behavior_tree.get(int(pid or 0))
-            if node:
-                for a in (node.get('actions') or [])[-50:]:
-                    rows.append((a.get('time', 0), 'chain', "[chain] {} {}".format(a.get('action', ''), a.get('detail', ''))[:200], 0))
+            nodes = [(k, _g_behavior_tree.get(k)) for k in pids]
+        for k, node in nodes:
+            if not isinstance(node, dict):
+                continue
+            for a in (node.get('actions') or [])[-50:]:
+                rows.append({'ts': a.get('time') or 0, 'et': 'chain', 'pt': 0,
+                             'det': '[chain] {} {}'.format(
+                                 a.get('action') or '', a.get('detail') or '')[:240],
+                             'org': int(k), 'name': node.get('name') or '',
+                             'path': node.get('path') or '', 'src': 'action'})
     except Exception:
         pass
+    # 4) 拦截记录: 按 PID 归属; 没有 PID 的旧记录按名称/路径+时间窗兜底
     try:
         with _g_intercept_lock:
             recs = list(_g_intercept_records)[-200:]
+        _nm = str(name or '').strip().lower()
+        _pth = os.path.normcase(str(path or '')).strip()
+        _now = time.time()
         for r in recs:
             _extra = str(r.get('extra') or '')
-            _hit = 'PID:{}'.format(int(pid or 0)) in _extra
-            if not _hit:
-                continue
-            rows.append((r.get('time', 0), 'intercept',
-                         "[intercept] {} {}({}) {} | {}".format(
-                             r.get('type', ''), r.get('name', ''), r.get('pid', 0),
-                             r.get('path', ''), r.get('extra', ''))[:240],
-                         int(r.get('confidence', 0) or 0)))
+            m = re.search(r'PID:(\d+)', _extra)
+            _org = int(m.group(1)) if m else 0
+            if _org > 0:
+                if _org not in pids:
+                    continue
+            else:
+                _ts = float(r.get('time') or 0)
+                if _now - _ts > 900:
+                    continue
+                _rn = str(r.get('name') or '').strip().lower()
+                _rp = os.path.normcase(str(r.get('path') or '')).strip()
+                if not ((_nm and _rn and _rn == _nm) or (_pth and _rp and _rp == _pth)):
+                    continue
+                _org = _ip
+            rows.append({'ts': r.get('time') or 0, 'et': 'intercept',
+                         'pt': int(r.get('confidence') or 0),
+                         'det': '[intercept] {} | target={}({}) {} | {}'.format(
+                             r.get('type') or '', r.get('name') or '', _org,
+                             r.get('path') or '', _extra)[:300],
+                         'org': _org, 'name': r.get('name') or '',
+                         'path': r.get('path') or '', 'src': 'intercept'})
     except Exception:
         pass
-    rows.sort(key=lambda r: r[0])
+    rows.sort(key=lambda r: (r['ts'] or 0))
     return rows
 
+
 def _edr_report_chain(pid, name, path, events, action='blocked'):
-    """把攻击链生成 HTML 溯源报告: 进程树 + 全事件 timeline + SVG 拓扑图, 写入 Line/ 目录。"""
+    """生成攻击链溯源 HTML: 每个进程一张卡片, 卡片内逐条列出它实际干了什么。
+
+    09:33 那批报告的用户反馈是"很丑 + 上面没有他干了什么", 根因有三:
+      1) 旧版最终只画进程框: 每个事件的详情被截断到 32 字符塞进副标题(实际只剩
+         "ioa: C:\\USERS\\"), 而真正的事件表格在图下方, 图里等于什么都没说;
+      2) 根进程在行为树里没有节点时, 名字回退成字面量 "proc"/"Unknown.exe", 与
+         header 的真实进程名矛盾;
+      3) 画布固定 720px: 一条链只有一个进程时, 图里 90% 是空白。
+    新版: 卡片内逐条展示行为(时间/类型/具体对象/分值) + 按进程树排布 + 内容自适应
+    高度 + 初始自动 fit + 处置结果汇聚节点; 数据用 origin 归因到真正干活的进程。
+    """
     global _g_last_chain_html
+    try:
+        pid = int(pid or 0)
+    except Exception:
+        pid = 0
     # 去重写: 同一条攻击链(root pid)10 秒内只生成一份; 多个处置路径同时调用时会带来
     # 5 份内容几乎一样的报告(用户反馈), 后续调用直接复用已生成的那份。
+    _ikey = None
     try:
-        _rk = _edr_root_pid(int(pid or 0)) or int(pid or 0)
+        _rk = int(_edr_root_pid(pid) or pid)
         import time as _tm
+        _ikey = ('inc', str(name or '').strip().lower())
         with _g_report_dedup_lock:
             _prev = _g_report_dedup.get(_rk)
             if _prev and _tm.monotonic() - _prev[0] < 10.0 and os.path.isfile(_prev[1]):
                 _g_last_chain_html = _prev[1]
                 return _prev[1]
+            # 同一次爆发(同名样本多实例)只出一份报告: 否则 3 个 PID 会各画一张几乎一样的图
+            _previ = _g_report_dedup.get(_ikey)
+            if _previ and _tm.monotonic() - _previ[0] < 15.0 and os.path.isfile(_previ[1]):
+                _g_last_chain_html = _previ[1]
+                return _previ[1]
     except Exception:
-        pass
+        _rk = pid
     try:
         os.makedirs(LINE_REPORT_DIR, exist_ok=True)
-        rows = _edr_get_chain_events(pid, name, path, events)
-        with _g_edr_scores_lock:
-            lrec = _g_edr_scores.get(int(pid or 0)) or {}
-            score = lrec.get('score', 0)
-            # 分数归链主: 报告没显示的处置分要取根账本, 否则 header 显示 0/70
-            try:
-                _rootp = _edr_root_pid(int(pid or 0)) or int(pid or 0)
-                _rscore = int((_g_edr_scores.get(int(_rootp)) or {}).get('score', 0) or 0)
-                if _rscore > int(score or 0):
-                    score = _rscore
-            except Exception:
-                pass
-        # ---------- 节点收集: 父链 / 本进程 / 子进程 ----------
-        parents = []   # [(pid, name, path, alive)] 根->父
-        children = []
-        node = None
+        _re = re
+        esc = _html_esc
+
+        def _attr(v):
+            return _html_esc(v).replace("'", '&#39;').replace('\n', ' ')
+        total_score = 0
         try:
-            with _g_behavior_lock:
-                node = _g_behavior_tree.get(int(pid or 0))
-                cur = node
-                chain = []
-                for _ in range(8):
-                    if not cur:
+            with _g_edr_scores_lock:
+                total_score = int((_g_edr_scores.get(pid) or {}).get('score', 0) or 0)
+                if _rk != pid:
+                    total_score = max(total_score, int((_g_edr_scores.get(_rk) or {}).get('score', 0) or 0))
+        except Exception:
+            total_score = 0
+
+        def _t(ts, fmt='%H:%M:%S'):
+            try:
+                return time.strftime(fmt, time.localtime(float(ts or 0)))
+            except Exception:
+                return '-'
+
+        # ---------- 4. HTML 片段 ----------
+        _ET_LABEL = {
+            'file_op': 'File Op', 'filecreate': 'File Create', 'filewrite': 'File Write',
+            'filedelete': 'File Delete', 'filemodify': 'File Modify', 'filedrop': 'File Drop',
+            'driver_drop': 'Driver Drop', 'dll_drop': 'DLL Drop', 'mal_drop': 'Malware Drop',
+            'registryset': 'Registry Set', 'registrydelete': 'Registry Delete',
+            'registry_sensitive': 'Registry Sensitive', 'persistence': 'Persistence',
+            'privilege': 'Privilege Esc', 'uac_bypass': 'UAC Bypass', 'injection': 'Injection',
+            'injection_suspect': 'Injection Suspect', 'lsass_access': 'LSASS Access',
+            'hollowing': 'Process Hollowing', 'task_sched': 'Task Schedule', 'c2': 'C2 Connect',
+            'dnsquery': 'DNS Query', 'netconnect': 'Network Connect', 'imageload': 'Image Load',
+            'violation': 'Violation', 'ransom_op': 'Ransomware Op', 'processexit': 'Process Exit',
+            'av_tamper': 'AV Tamper', 'cred_dump': 'Credential Dump', 'script_run': 'Script Run',
+            'intercept': 'Interception', 'ioa': 'IOA Correlation', 'chain': 'Chain Action',
+            'infected_exec': 'Infected Exec', 'pe_infect_write': 'PE Infect Write',
+            'dropper': 'Dropper', 'defense_tamper': 'Defense Tamper', 'process': 'Process Start',
+        }
+        _ET_KIND = {
+            'file_op': 'FILE', 'filecreate': 'FILE', 'filewrite': 'FILE', 'filedelete': 'FILE',
+            'filemodify': 'FILE', 'filedrop': 'FILE', 'driver_drop': 'DRIVER', 'dll_drop': 'DLL',
+            'mal_drop': 'MALWARE', 'registryset': 'REG', 'registrydelete': 'REG',
+            'registry_sensitive': 'REG', 'persistence': 'PERSIST', 'c2': 'NET',
+            'dnsquery': 'NET', 'netconnect': 'NET', 'injection': 'INJECT',
+            'injection_suspect': 'INJECT', 'hollowing': 'INJECT', 'lsass_access': 'CRED',
+            'cred_dump': 'CRED', 'privilege': 'PRIV', 'uac_bypass': 'PRIV', 'task_sched': 'PERSIST',
+            'ransom_op': 'RANSOM', 'av_tamper': 'TAMPER', 'defense_tamper': 'TAMPER',
+            'violation': 'RULE', 'intercept': 'INTERCEPT', 'ioa': 'CORRELATE', 'chain': 'CHAIN',
+            'script_run': 'SCRIPT', 'processexit': 'PROCESS', 'imageload': 'IMAGE',
+            'infected_exec': 'INFECT', 'pe_infect_write': 'INFECT', 'dropper': 'DROPPER',
+        }
+        _ACTION_EN = {'terminated': 'Terminated', 'blocked': 'Blocked', 'rolled back': 'Rolled back',
+                      'quarantined': 'Quarantined', 'detected': 'Detected', 'reported': 'Reported'}
+
+        def _op_parts(et, det):
+            """把一条行为拆成 (做了什么, 具体对象)。对象优先取命令行/文件/注册表/网络地址。"""
+            d = str(det or '')
+            pfx = '[' + str(et or '') + '] '
+            if d.startswith(pfx):
+                d = d[len(pfx):]
+            segs = [str(s).strip() for s in d.split(' | ') if str(s).strip()]
+            head = segs[0] if segs else (d or str(et or ''))
+            obj = ''
+            for s in segs[1:]:
+                if _re.match(r'cmd\s*:', s, _re.I) or _re.search(
+                        r'[A-Za-z]:\\|HKEY_|HK(?:LM|CU|CR|U)\\|https?://|(?:\d{1,3}\.){3}\d{1,3}', s):
+                    obj = s
+                    break
+            if not obj:
+                for s in segs[1:]:
+                    if len(s) >= 16:
+                        obj = s
                         break
-                    chain.append((cur.get('pid', 0), cur.get('name') or '?', cur.get('path') or '', cur.get('alive')))
-                    npid = cur.get('ppid')
-                    cur = _g_behavior_tree.get(npid) if npid else None
-                parents = list(reversed(chain))
-                if node:
-                    for cpid in (node.get('children') or [])[:20]:
-                        c = _g_behavior_tree.get(cpid)
-                        if c:
-                            children.append((c.get('pid', 0), c.get('name') or '?', c.get('path') or '', c.get('alive')))
-        except Exception:
-            pass
-        with _g_dropped_files_lock:
-            dropped = sorted(_g_dropped_files.get(int(pid or 0), {}))[:60]
-        # 融合: 子进程事件并入链(一个进程做多操作/多进程共一条链 -> 单图融合)
-        for cpid, cn, cp_, cal in children:
-            try:
-                with _g_edr_scores_lock:
-                    crec = _g_edr_scores.get(int(cpid or 0)) or {}
-                    for ts, et, det, pt in (crec.get('events') or [])[-100:]:
-                        rows.append((ts, et, '[{}({})] {}'.format(cn, cpid, det), pt))
-            except Exception:
-                pass
-        rows.sort(key=lambda r: r[0])
-        # 融合: 释放物从事件流补全(回滚后 _g_dropped_files 可能已 pop, 但事件仍在)
-        try:
-            for ts, et, det, pt in rows:
-                if et in ('filedrop', 'driver_drop', 'dll_drop', 'mal_drop'):
-                    m = re.search(r'[A-Za-z]:\\[^\r\n"\']+', det or '')
-                    if m:
-                        fp = m.group(0).rstrip(' .;')
-                        if fp not in dropped:
-                            dropped.append(fp)
-            dropped = dropped[:60]
-        except Exception:
-            pass
-        # ---------- 威胁链布局: 进程树(从根) + 每事件独立操作块(File/Reg/Network/Behavior) ----------
-        def _sev(pt):
-            return 'high' if int(pt or 0) >= 10 else ('med' if int(pt or 0) >= 5 else ('low' if int(pt or 0) > 0 else 'none'))
-        sev_color = {'high': '#c62828', 'med': '#ef6c00', 'low': '#2e7d32', 'none': '#78909c',
-                     'proc': '#1565c0', 'main': '#0d47a1', 'tree': '#37474f'}
+            if not obj:
+                m = (_re.search(r'[A-Za-z]:\\[^\s"\']{2,}', d)
+                     or _re.search(r'(?:HK(?:LM|CU|CR|U)|HKEY_[A-Z_]+)\\[^\s"\']{2,}', d, _re.I)
+                     or _re.search(r'(?:(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?|https?://[^\s"\']+)', d))
+                if m:
+                    obj = m.group(0)
+            return head[:200], obj[:300]
 
-        def _node_json(x, y, title, sub, sev, pts, tip, kind):
-            return ("{x:%d,y:%d,t:%s,s:%s,sev:'%s',pts:%d,tip:%s,kind:'%s'}" % (
-                int(x), int(y), json.dumps(title, ensure_ascii=False), json.dumps(sub, ensure_ascii=False),
-                sev, int(pts or 0), json.dumps(tip, ensure_ascii=False), kind))
-        etype_label = {'file_op': 'File Op', 'filecreate': 'File Create', 'filewrite': 'File Write',
-                       'filedelete': 'File Delete', 'filemodify': 'File Modify', 'filedrop': 'File Drop',
-                       'registryset': 'Registry Set', 'registrydelete': 'Registry Del',
-                       'registry_sensitive': 'Registry Sensitive', 'persistence': 'Persistence',
-                       'privilege': 'Privilege Esc', 'uac_bypass': 'UAC Bypass',
-                       'injection': 'Injection', 'lsass_access': 'LSASS Access',
-                       'injection_suspect': 'Injection Suspect', 'task_sched': 'Task Schedule',
-                       'c2': 'C2 Connect', 'script_run': 'Script Run', 'dnsquery': 'DNS Query',
-                       'netconnect': 'Net Connect', 'imageload': 'Image Load',
-                       'driver_drop': 'Driver Drop', 'dll_drop': 'DLL Drop', 'violation': 'Violation',
-                       'ransom_op': 'Ransom Op', 'processexit': 'Process Exit',
-                       'mal_drop': 'Malicious Drop', 'av_tamper': 'AV Tamper',
-                       'cred_dump': 'Credential Dump', 'intercept': 'Interception', 'ioa': 'IOA Correlation'}
-        # 拓扑: root = _edr_root_pid; 画 root 的整棵链树(祖先链已到顶), 一个进程只画一次
-        try:
-            _chain_root = _edr_root_pid(int(pid or 0)) or int(pid or 0)
-        except Exception:
-            _chain_root = int(pid or 0)
-        nodes_tree = {}
-        tree_pids = []
+        # ---------- 1. 进程拓扑(行为树, 从链主 BFS) ----------
+        tree = {}
         try:
             with _g_behavior_lock:
-                seen_t = {_chain_root}
-                _q = [_chain_root]
-                while _q and len(tree_pids) < 24:
-                    _p0 = _q.pop(0)
-                    _nd = _g_behavior_tree.get(_p0)
-                    if not _nd:
-                        continue
-                    tree_pids.append(_p0)
-                    nodes_tree[_p0] = dict(_nd)
-                    for _c in (_nd.get('children') or [])[:20]:
-                        if _c not in seen_t and _c in _g_behavior_tree:
-                            seen_t.add(_c)
-                            _q.append(_c)
+                for _k, _v in list(_g_behavior_tree.items()):
+                    if isinstance(_k, int) and isinstance(_v, dict):
+                        tree[_k] = dict(_v)
         except Exception:
-            pass
-        if not tree_pids:
-            tree_pids = [int(pid or 0)]
+            tree = {}
+        procs = {}
+        order = []
 
-        _FILE_K = ('file_op', 'filecreate', 'filewrite', 'filedelete', 'filemodify',
-                   'filedrop', 'driver_drop', 'dll_drop', 'mal_drop')
-        _REG_K = ('registryset', 'registrydelete', 'registry_sensitive', 'persistence')
-        _NET_K = ('c2', 'dnsquery', 'netconnect')
-
-        def _opkind(et):
-            l = (et or '').lower()
-            if l in _FILE_K:
-                return 'File'
-            if l in _REG_K:
-                return 'Reg'
-            if l in _NET_K:
-                return 'Network'
-            return 'Behavior'
-
-        def _ops_of(p0):
+        def _rec_of(p0):
             try:
                 with _g_edr_scores_lock:
-                    rec = _g_edr_scores.get(int(p0)) or {}
-                    evs = list((rec.get('events') or [])[-200:])
+                    return dict(_g_edr_scores.get(int(p0)) or {})
             except Exception:
-                evs = []
-            evs.sort(key=lambda r: (r[0] or 0))
-            return evs
+                return {}
 
-        nodes = []
-        edges = []
-        used = set()
+        def _register(p0, depth, ppid):
+            if p0 in procs or len(procs) >= 24:
+                return
+            nd = tree.get(p0) or {}
+            rec = _rec_of(p0)
+            nm = nd.get('name') or rec.get('name') or ''
+            pp = nd.get('path') or rec.get('path') or ''
+            if p0 in (pid, _rk):
+                nm = nm or (name or '')
+                pp = pp or (path or '')
+            if not nm and pp:
+                nm = os.path.basename(pp)
+            if nd and 'alive' in nd:
+                alive = nd.get('alive')
+            else:
+                alive = rec.get('alive')
+            procs[p0] = {'pid': p0, 'name': nm or 'Unknown.exe', 'path': pp or '',
+                         'ppid': int(ppid or 0), 'alive': alive, 'depth': int(depth),
+                         'score': int(rec.get('score', 0) or 0), 'ops': [],
+                         'children': [], 'more': 0, 'x': 0, 'y': 0, 'h': 0, 'rel': False}
+            order.append(p0)
 
-        def _place(x, y):
-            k = (int(x) // 40, int(y) // 60)
-            while k in used:
-                y += 60
-                k = (int(x) // 40, int(y) // 60)
-            used.add(k)
-            return y
-
-        layout_bottom = [0.0]
-
-        def _layout_branch(p0, depth, ytop):
-            """递归: 进程节点 + 它的操作块 + 子进程分支。返回子树底部 y。"""
-            nd = nodes_tree.get(p0) or {}
-            nm = nd.get('name') or 'proc'
-            pp = nd.get('path') or ''
-            al = nd.get('alive')
-            try:
-                with _g_edr_scores_lock:
-                    sc = int((_g_edr_scores.get(int(p0)) or {}).get('score', 0) or 0)
-            except Exception:
-                sc = 0
-            x = 170 + depth * 330
-            y = _place(x, ytop)
-            nodes.append(dict(x=x, y=y, t=(nm or 'proc')[:34],
-                              s='PID:{} {} | SCORE {}'.format(p0, 'alive' if al else 'exited', sc),
-                              sev='proc', pts=sc, kind='proc', parent_pid=p0,
-                              tip='{} (PID {}) | {} | subtree score {}'.format(
-                                  nm, p0, pp or '', sc)))
-            if depth > 0:
-                nodes[-1]['link_parent'] = True
-            # 操作块: 每事件一块, 直接挂在本进程下方
-            ops = _ops_of(p0)[:12]
-            oy = y + 46
-            last_op_x = x
-            for ts, et, det, pt in ops:
-                kind = _opkind(et)
-                ox = x + 230
-                oy = _place(ox, oy)
-                det2 = (det or '').replace('[{}({})] '.format(nm, p0), '')
-                sev = _sev(int(pt or 0))
-                tstr = time.strftime('%m-%d %H:%M:%S', time.localtime(ts)) if ts else '-'
-                nodes.append(dict(x=ox, y=oy, t=kind[:20], s=(det2 or '')[:58] + ' | ' + tstr,
-                                  sev=sev, pts=int(pt or 0), kind='op',
-                                  tip='{} | Behavior: {} | +{} pts | {}'.format(
-                                      tstr, et, int(pt or 0), (det2 or '')[:200]),
-                                  detail_ev=[(tstr, (det2 or '')[:200], int(pt or 0))],
-                                  link_op_of=p0))
-                edges.append((x + 105, y, ox - 105, oy, sev_color.get(sev, '#78909c'), int(pt or 0) < 5))
-                oy += 92
-            bottom = max(oy, ytop + 120)
-            # 子进程分支
-            kids = [c for c in ((nd.get('children') or [])[:20]) if c in nodes_tree]
-            kx_top = bottom
-            for c in kids:
-                kx_top = _layout_branch(c, depth + 1, kx_top)
-                edges.append((x + 105, y + 14, 170 + (depth + 1) * 330 - 105,
-                              _branch_top.get(c, y + 60), sev_color['tree'], False))
-            layout_bottom[0] = max(layout_bottom[0], kx_top, bottom)
-            _branch_top[p0] = y
-            return max(bottom, kx_top)
-
-        _branch_top = {}
-        sev_color = {'high': '#c62828', 'med': '#ef6c00', 'low': '#2e7d32', 'none': '#78909c',
-                     'proc': '#1565c0', 'main': '#0d47a1', 'tree': '#37474f'}
-        root_bottom = _layout_branch(_chain_root, 0, 60)
-        # 目标进程必须入图(root 子树之外时补挂)
-        tgt = int(pid or 0)
-        if tgt not in nodes_tree and tgt > 0:
-            with _g_behavior_lock:
-                nd = _g_behavior_tree.get(tgt)
-            if nd:
-                nodes_tree[tgt] = dict(nd)
-                _pp = nd.get('ppid') or _chain_root
-                _px, _py, _pb = _layout_branch(tgt, 1, root_bottom)
-                edges.append((170 - 105 + 105, _branch_top.get(_pp, root_bottom) + 14,
-                              170 + 330 - 105, _branch_top.get(tgt, root_bottom) + 14,
-                              sev_color['tree'], False))
-
-        # Executed 处决节点(闭环): 最右
-        ex_x, ex_y = 1700, max(420, layout_bottom[0] * 0.5)
-        nodes.append(dict(x=ex_x, y=ex_y, t='Executed', s='Action: {} | {}'.format(
-            action, os.path.basename(name or '')), sev='high' if score >= 60 else 'med',
-            pts=score, kind='exec',
-            tip='{} | execution score {} | action: {}'.format(
-                time.strftime('%Y-%m-%d %H:%M:%S'), score, action)))
-        for n in nodes:
-            if n['kind'] in ('op',):
-                edges.append((n['x'] + 105, n['y'], ex_x - 105, ex_y, '#b71c1c', False))
-        edges.append((ex_x - 105, ex_y, 170 + 105, max(60, root_bottom * 0.4), '#b71c1c', True))
-
-        # ---------- EDR 行为链拓扑: 进程节点层层展开 -> 汇聚右侧"已终止"; 操作对象在节点下小字 ----------
-        _chain_root2 = _chain_root
-
-        def _ops_of2(p0):
-            try:
-                with _g_edr_scores_lock:
-                    rec = _g_edr_scores.get(int(p0) or 0) or {}
-                    evs = list((rec.get('events') or [])[-200:])
-            except Exception:
-                evs = []
-            # 分数/事件都归到链主账本: 根节点的事件按 detail 里 [子进程(PID)] 标记归属还原
-            try:
-                with _g_edr_scores_lock:
-                    root_rec = _g_edr_scores.get(int(_chain_root2) or 0) or {}
-                    root_evs = list((root_rec.get('events') or [])[-200:])
-                tag = '[{}({})]'.format(nodes_tree.get(int(p0), {}).get('name') or '', p0)
-                for ts, et, det, pt in root_evs:
-                    dd = str(det or '')
-                    if (tag in dd or 'PID:{}'.format(p0) in dd) and (ts, et, det, pt) not in evs:
-                        evs.append((ts, et, det, pt))
-            except Exception:
-                pass
-            evs = [e for e in evs if isinstance(e, (tuple, list)) and len(e) >= 4]
-            evs.sort(key=lambda r: (r[0] or 0))
-            return evs
-
-        import re as _re
-
-        def _esc_t(t):
-            return (str(t).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;'))
-
-        def _op_object(et, det, p0):
-            """提取具体操作对象(命令行/文件/注册表/网络); 规则名仅作后备。"""
-            d = (det or '').strip()
-            m = _re.search(r'cmd:\s*(.+)$', d, _re.I)     # SevenAgent 命中的完整命令行
-            if m:
-                return m.group(1).strip()[:64]
-            m = _re.search(r'behavior:\s*([^|]+)', d, _re.I)
-            if m and m.group(1).strip():
-                return m.group(1).strip()[:64]
-            m = _re.search(r'[A-Za-z]:\\[^\s"\']{3,}', d)
-            if m:
-                return m.group(0).rstrip(' .,;')[:64]
-            m = _re.search(r'(HK(?:CU|LM|CR|U)\\|HKEY_[A-Z_]+\\)[^\s"\']{0,80}', d, _re.I)
-            if m:
-                return m.group(0)[:64]
-            m = _re.search(r'(?:(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?|https?://[^\s]+)', d)
-            if m:
-                return m.group(0)[:64]
-            try:
-                with _g_dropped_files_lock:
-                    _df = sorted((_g_dropped_files.get(int(p0) or 0) or {}).keys())
-                if _df:
-                    return _df[0][:64]
-            except Exception:
-                pass
-            return d[:64]
-
-        NODE_W, NODE_H = 260, 64
-        COL_X, ROW_Y = 330, 118
-        _svg_nodes = []      # (x, y, w, h, kind, name, sub, pct, refkey)
-        _svg_edges = []      # (x1, y1, x2, y2, color, dash)
-        _detail_map2 = {}
-        _pos = {}            # pid -> (x, y)
-
-        def _pct_of(p0):
-            try:
-                with _g_edr_scores_lock:
-                    _sc = int((_g_edr_scores.get(int(p0) or 0) or {}).get("score", 0) or 0)
-            except Exception:
-                _sc = 0
-            # 分数归主程序根节点: 子进程/维权操作都算在链主账本, 用链总分显示
-            if int(p0) == int(_chain_root2) and _sc < int(score or 0):
-                _sc = int(score or 0)
-            return max(1, min(100, int(round(_sc * 100.0 / max(1, EDR_SCORE_THRESHOLD))))), _sc
-
-        def _key_obj(p0):
-            """该进程最值得展示的具体操作对象(文件/注册表/网络), 没有就空。"""
-            for ts, et, det, pt in reversed(_ops_of2(p0)[:12]):
-                try:
-                    o = _op_object(et, det, p0)
-                except Exception:
-                    o = ""
-                if o and ("Behavior:" not in o):
-                    return (et + ": " + o)[:40]
-            return ""
-
-        # BFS 分层: root 在左, 每层一列
-        _levels = [[_chain_root2]]
-        _seen = {_chain_root2}
-        for _dep in range(5):
-            _nxt = []
-            for p in _levels[-1]:
-                nd = nodes_tree.get(p) or {}
-                for c in (nd.get("children") or [])[:20]:
-                    if c in nodes_tree and c not in _seen:
-                        _seen.add(c)
-                        _nxt.append(c)
-            if not _nxt:
-                break
-            _levels.append(_nxt)
-
-        for dep, level in enumerate(_levels):
-            for ri, p in enumerate(level):
-                nd = nodes_tree.get(p) or {}
-                nm = (nd.get("name") or "proc")[:26]
-                pct, sc = _pct_of(p)
-                x = 40 + dep * COL_X
-                y = 40 + ri * ROW_Y
-                _pos[p] = (x, y)
-                # 风险色: 高危红 / 中危橙 / 低危蓝
-                fill = "#fdecea" if pct >= 60 else ("#fff3e0" if pct >= 30 else "#e8f1fd")
-                stroke = "#c62828" if pct >= 60 else ("#ef6c00" if pct >= 30 else "#1565c0")
-                # 副标题: PID + 风险% + 该进程具体干了什么; 按框宽截断(SVG text 不自动换行)
-                _what = _key_obj(p)
-                _sub = "PID:{}  {}%".format(p, pct)
-                if _what:
-                    _sub += " | " + _what
-                _sub = _sub[:32]
-                _svg_nodes.append((x, y, NODE_W, NODE_H, "proc", nm[:20],
-                                   _sub, pct, "proc:" + str(p)))
-                _detail_map2["proc:" + str(p)] = []
-                for ts, et, det, pt in _ops_of2(p)[:8]:
-                    _obj = _op_object(et, det, p)
-                    _detail_map2["proc:" + str(p)].append([
-                        time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts)) if ts else "-",
-                        "Behavior:" + et + " | " + (_obj or "-"), int(pt or 0)])
-                if not _detail_map2["proc:" + str(p)]:
-                    _detail_map2["proc:" + str(p)] = [[time.strftime("%Y-%m-%d %H:%M:%S"),
-                                                       nd.get("path") or "(no path)", sc]]
-
-        # 父 -> 子连线
-        for dep in range(1, len(_levels)):
-            for c in _levels[dep]:
-                nd = nodes_tree.get(c) or {}
-                pp = nd.get("ppid")
-                if pp in _pos and c in _pos:
-                    x1, y1 = _pos[pp]
-                    x2, y2 = _pos[c]
-                    col = "#c62828" if _pct_of(c)[0] >= 60 else ("#ef6c00" if _pct_of(c)[0] >= 30 else "#90a4ae")
-                    _svg_edges.append((x1 + NODE_W, y1 + NODE_H // 2, x2, y2 + NODE_H // 2, col, False))
-
-        # 右侧终止节点: 所有进程汇聚
-        _maxx = max([n[0] + n[2] for n in _svg_nodes] + [NODE_W])
-        _maxy = max([n[1] + n[3] for n in _svg_nodes] + [NODE_H])
-        ex_x, ex_y = _maxx + 130, max(20, (_maxy - NODE_H) // 2)
-        _svg_nodes.append((ex_x, ex_y, NODE_W, NODE_H, "exec",
-                           "进程已终止" if "termin" in str(action) else "进程已处置",
-                           "Action: " + str(action), 0, "exec"))
-        _detail_map2["exec"] = [[time.strftime("%Y-%m-%d %H:%M:%S"), "action: " + str(action), score]]
-        _leaf_x = max([n[0] for n in _svg_nodes if n[4] == 'proc'] + [0])
-        for n in _svg_nodes:
-            if n[4] == "proc" and n[0] == _leaf_x:   # 仅最右列(叶子)汇聚, 避免所有线穿过全图
-                _svg_edges.append((n[0] + NODE_W, n[1] + NODE_H // 2, ex_x, ex_y + NODE_H // 2,
-                                   "#ef9a9a", True))
-
-        W = ex_x + NODE_W + 190
-        H = max(_maxy + 40, 260)
-
-        # 说明框 + 图例(SVG)
-        _root_nm = (nodes_tree.get(_chain_root2) or {}).get("name") or "Unknown.exe"
-        _note = (_root_nm[:24] + " 行为链拓扑")
-        _desc = ("EDR 防护已检测到威胁行为，该进程已被驱动终止。" if "termin" in str(action)
-                 else "EDR 防护已检测到威胁行为，该进程已被处置。")
-        _legend = [("高危行为", "#c62828"), ("中危行为", "#ef6c00"),
-                   ("低危", "#1565c0"), ("文件", "#546e7a"),
-                   ("启动", "#7b1fa2"), ("终止", "#b71c1c")]
-        _lx = W - 165
-        _legend_html = ("<div id='legend'><h3>图例</h3>" +
-                        ''.join("<div class='li'><span style='color:" + c + "'>&#9679;</span> " + t + "</div>"
-                                for t, c in _legend) + "</div>")
-        _note_html = ("<div id='notebox'><b>" + _html_esc(_note) + "</b><br>" + _html_esc(_desc) + "</div>")
-
-        def _sev_fill2(kind, pct):
-            if kind == "exec":
-                return "#fdecea", "#b71c1c", "#b71c1c"
-            return (("#fdecea", "#c62828", "#b71c1c") if pct >= 60 else
-                    (("#fff3e0", "#ef6c00", "#e65100") if pct >= 30 else
-                     ("#e8f1fd", "#1565c0", "#0d47a1")))
-
-        svg_parts = []
-        for (x, y, w, h, kind, title, sub, pct, refkey) in _svg_nodes:
-            fill, stroke, tcol = _sev_fill2(kind, pct)
-            svg_parts.append(
-                "<g class='nd' data-key='" + _esc_t(refkey) + "' data-tipkey='" + _esc_t(refkey) + "'>"
-                "<rect x='" + str(int(x)) + "' y='" + str(int(y)) + "' width='" + str(int(w)) +
-                "' height='" + str(int(h)) + "' rx='10' fill='" + fill + "' stroke='" + stroke +
-                "' stroke-width='1.8'/>"
-                "<circle cx='" + str(int(x + 22)) + "' cy='" + str(int(y + 32)) + "' r='10' fill='#fff' stroke='" + stroke + "'/>"
-                "<text class='ico' x='" + str(int(x + 22)) + "' y='" + str(int(y + 36)) + "'>&#9878;</text>"
-                "<text class='ndt' x='" + str(int(x + 42)) + "' y='" + str(int(y + 27)) + "'>" + _esc_t(title) + "</text>"
-                "<text class='nds' x='" + str(int(x + 42)) + "' y='" + str(int(y + 47)) + "'>" + _esc_t(sub) + "</text>"
-                "</g>")
-        svg_edges = []
-        for (x1, y1, x2, y2, col, dash) in _svg_edges:
-            dx = max(36, abs(x2 - x1) * 0.5)
-            d = "M{},{} C{},{} {},{} {},{}".format(
-                int(x1), int(y1), int(x1 + dx), int(y1), int(x2 - dx), int(y2), int(x2), int(y2))
-            svg_edges.append("<path d='" + d + "' fill='none' stroke='" + col + "' stroke-width='2' "
-                             + ("stroke-dasharray='7,5' " if dash else "") + "opacity='.85'/>")
-
-        world_svg = ("<svg id='chainsvg' width='" + str(W) + "' height='" + str(H) + "' viewBox='0 0 " +
-                     str(W) + " " + str(H) + "'>"
-                     + ''.join(svg_edges) + ''.join(svg_parts) + "</svg>")   # 固定控件(图例/说明)不进变换层
-        nodes = []
-        edges = []
-
-        _detail_js2 = json.dumps(_detail_map2, ensure_ascii=False)
-        detail_map = {}
-        for n in nodes:
-            if n.get('detail_ev'):
-                detail_map[n['t']] = n['detail_ev']
-        detail_js = json.dumps(detail_map, ensure_ascii=False)
-        edges_js = ','.join("[{},{},{},{},{},{}]".format(int(a), int(b), int(c), int(d2),
-                                                         json.dumps(col), 'true' if dash else 'false')
-                            for a, b, c, d2, col, dash in edges)
-        ev_rows = [(time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(ts)) if ts else '-', et, desc, pt) for ts, et, desc, pt in rows]
-        ev_js = json.dumps([{'t': t, 'type': etype_label.get(et, et), 'd': (desc or '')[:260], 'p': int(pt or 0)} for t, et, desc, pt in ev_rows], ensure_ascii=False)
-        # 触犯规则统计(图下表格) + HitBehavior 汇总行
-        rule_stats = {}
-        for ts, et, det, pt in rows:
-            if et in ('chain', 'intercept'):
+        # 子进程映射: 同时认 ppid 与 children 列表
+        kids = {}
+        for _p0, _nd in tree.items():
+            _pp = _nd.get('ppid')
+            if isinstance(_pp, int) and _pp != _p0:
+                kids.setdefault(_pp, []).append(_p0)
+            for _c in (_nd.get('children') or []):
+                _cp = _c.get('pid') if isinstance(_c, dict) else _c
+                if isinstance(_cp, int) and _cp != _p0:
+                    _lst = kids.setdefault(_p0, [])
+                    if _cp not in _lst:
+                        _lst.append(_cp)
+        _q = [(_rk, 0)]
+        _seen = set()
+        while _q and len(procs) < 24:
+            _p0, _dep = _q.pop(0)
+            if _p0 in _seen:
                 continue
-            st = rule_stats.setdefault(et, [0, 0])
-            st[0] += 1
-            st[1] += int(pt or 0)
-        rules_sorted = sorted(rule_stats.items(), key=lambda kv: -kv[1][1])
-        rules_table = ''.join(
-            "<tr><td><b>Behavior: " + _html_esc(et) + "</b></td><td>" + str(st[0]) +
-            "</td><td style='text-align:right;font-weight:700'>" + str(st[1]) + "</td></tr>"
-            for et, st in rules_sorted)
-        hit_behavior = ('HitBehavior: ' + ', '.join('Behavior: ' + et for et, _ in rules_sorted[:8])) if rules_sorted else 'HitBehavior: (none)'
-        tree_rows = [(p, n, pp, al) for p, n, pp, al in parents] + \
-                    [(int(pid or 0), name or 'Unknown.exe', path or '', None if node is None else node.get('alive'))] + children
-        tree_html = ''.join(
-            "<div class='" + ('alive' if al else 'exited') + "'>" + _html_esc(n) + " (PID:" + str(p) + ") <span class='path'>" +
-            _html_esc(pp) + "</span></div>" for p, n, pp, al in tree_rows)
-        drop_html = ''.join("<li>" + _html_esc(f) + "</li>" for f in dropped) or '<li>(none)</li>'
-        css = ("*{box-sizing:border-box}"
-               "body{font-family:'Segoe UI','Microsoft YaHei',sans-serif;background:#f5f7fa;color:#1e2b3a;margin:0;padding:18px}"
-               "h1{color:#0d47a1;font-size:21px;margin:0 0 6px}h2{color:#37474f;font-size:15px;margin-top:22px}"
-               ".head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}"
-               ".badge{background:#c62828;color:#fff;padding:3px 12px;border-radius:12px;font-size:12px;font-weight:600}"
-               ".meta{color:#546e7a;font-size:13px;line-height:1.7}"
-               "table{border-collapse:collapse;width:100%;background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)}"
-               "td{border-bottom:1px solid #eceff1;padding:6px 10px;font-size:12.5px}"
-               ".hitline{background:#263238;color:#ffab40;font:12.5px 'Consolas','Microsoft YaHei',monospace;padding:10px 14px;border-radius:10px;word-break:break-all}"
-               ".alive{color:#2e7d32}.exited{color:#90a4ae}"
-               ".viewport{position:relative;width:100%;height:720px;background:#f7f9fc;border:1px solid #e0e6ec;border-radius:14px;"
-               "overflow:hidden;cursor:grab;margin:12px 0 4px;user-select:none}"
-               ".viewport.drag{cursor:grabbing}"
-               ".vp-title{position:absolute;left:16px;top:12px;z-index:12;font-size:15px;font-weight:700;color:#0d47a1;pointer-events:none}"
-               "#toolbar{position:absolute;right:16px;top:12px;z-index:12;display:flex;gap:6px}"
-               "#toolbar button{background:#fff;border:1px solid #e0e6ec;border-radius:8px;padding:5px 12px;cursor:pointer;font-size:12px;color:#37474f}"
-               "#toolbar button:hover{background:#f0f4f8}"
-               "#legend{position:absolute;right:16px;top:64px;z-index:12;background:#fff;border:1px solid #e8edf2;"
-               "border-radius:10px;padding:10px 14px;box-shadow:0 2px 10px rgba(30,45,60,.08);pointer-events:none;min-width:110px}"
-               "#legend h3{margin:0 0 6px;font-size:12px;color:#37474f}"
-               "#legend .li{font-size:11px;color:#546e7a;line-height:1.7}"
-               "#notebox{position:absolute;left:16px;bottom:16px;z-index:12;background:#fff;border:1px solid #e8edf2;"
-               "border-left:3px solid #1565c0;border-radius:10px;padding:10px 14px;box-shadow:0 2px 10px rgba(30,45,60,.08);"
-               "pointer-events:none;max-width:420px;font-size:11px;color:#546e7a;line-height:1.6}"
-               "#notebox b{color:#0d47a1;font-size:13px}"
-               "#menu{position:absolute;right:16px;top:270px;z-index:14;width:330px;max-height:420px;overflow:auto;background:rgba(255,255,255,.98);"
-               "border:1px solid #e0e6ec;border-radius:12px;box-shadow:0 4px 18px rgba(30,45,60,.18);padding:12px;display:none}"
-               "#menu h3{margin:4px 0 8px;font-size:13px;color:#0d47a1}"
-               ".mi{border-bottom:1px solid #f0f3f6;padding:6px 2px;font-size:12px}"
-               ".mi .t{color:#37474f;font-weight:600}.mi .d{color:#546e7a;margin-top:2px;word-break:break-all}"
-               ".mi .p{color:#c62828;font-weight:700;float:right}"
-               ".node{position:absolute;width:210px;transform:translate(-50%,-50%);background:#fff;border:1px solid #e3e9ef;"
-               "border-radius:14px;padding:10px 12px 10px 16px;box-shadow:0 2px 10px rgba(30,45,60,.10);display:flex;align-items:center;gap:10px;cursor:pointer}"
-               ".node:hover{box-shadow:0 4px 18px rgba(30,45,60,.22)}"
-               ".node .bar{position:absolute;left:6px;top:10px;bottom:10px;width:5px;border-radius:3px}"
-               ".node .bd{flex:1;min-width:0}"
-               ".node .nt{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
-               ".node .ns{font-size:11px;color:#78909c;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
-               ".node .pts{font-weight:700;font-size:15px;margin-left:2px}"
-               ".node.sev-main{border:2px solid #1565c0;background:#e8f1fd}.node.sev-main .nt{color:#0d47a1}.node.sev-main .pts{color:#1565c0}"
-               ".node.sev-proc .bar{background:#546e7a}.node.sev-main .bar{background:#1565c0}"
-               ".node.sev-high .bar{background:#c62828}.node.sev-high .pts{color:#c62828}"
-               ".node.sev-med .bar{background:#ef6c00}.node.sev-med .pts{color:#ef6c00}"
-               ".node.sev-low .bar{background:#2e7d32}.node.sev-low .pts{color:#2e7d32}"
-               ".node.sev-none .bar{background:#b0bec5}.node.sev-none .pts{color:#90a4ae;color:#90a4ae}"
-               ".node.sev-tree .bar{background:#37474f}.node.sev-tree .pts{color:#37474f}"
-               ".world{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none}"
-               ".world svg{position:absolute;left:0;top:0;overflow:visible;pointer-events:auto}"
-               ".ndt{font-size:13px;font-weight:700;fill:#1e2b3a}"
-               ".nds{font-size:10.5px;fill:#607d8b}"
-               ".ico{font-size:12px;fill:#546e7a;text-anchor:middle}"
-               "g.nd{cursor:pointer}g.nd:hover rect{stroke-width:2.6;filter:brightness(.97)}"
-               "#tip{position:fixed;display:none;background:#263238;color:#eceff1;font-size:12px;padding:7px 10px;"
-               "border-radius:8px;pointer-events:none;z-index:50;max-width:360px;line-height:1.5;box-shadow:0 4px 14px rgba(0,0,0,.3)}")
-        html = ("<!DOCTYPE html><html><head><meta charset='utf-8'><title>Attack Chain Report</title>"
-                "<style>" + css + "</style></head><body>"
-                "<div class='head'><h1>Attack Chain Report</h1>"
-                "<span class='badge'>" + _html_esc(action) + "</span>"
-                "<span class='meta'><b>" + _html_esc(name or 'Unknown.exe') + "</b> (PID " + str(int(pid or 0)) + ") | "
-                + _html_esc(path or '') + " | " + time.strftime('%Y-%m-%d %H:%M:%S') +
-                " | Score <b>" + str(score) + "</b>/" + str(EDR_SCORE_THRESHOLD) + "</span></div>"
-                "<div class='viewport' id='vp'>"
-                "<div class='vp-title'>&#9878; EDR 行为链拓扑</div>"
-                "<div id='toolbar'><button onclick='zoom(1.25)'>+</button><button onclick='zoom(0.8)'>-</button>"
-                "<button onclick='reset()'>Reset</button></div>"
-                + _legend_html + _note_html +
-                "<div id='menu'><h3 id='mt'></h3><div id='mb'></div></div>"
-                "<div class='world' id='world'>" + world_svg + "</div>"
-                "</div>"
-                "<h2>Process Tree</h2>" + tree_html +
-                "<h2>Hit Behavior</h2><div class='hitline'>" + _html_esc(hit_behavior) + "</div>"
-                "<h2>Hit Rules</h2><table><tr><td><b>Behavior</b></td><td><b>Count</b></td>"
-                "<td><b>Total Pts</b></td></tr>" + rules_table + "</table>"
-                "<h2>Events Timeline (traced)</h2><table><tr><td><b>Time</b></td><td><b>Type</b></td>"
-                "<td><b>Detail</b></td><td><b>Pts</b></td></tr>" +
-                ''.join("<tr><td>" + t + "</td><td>" + _html_esc(ty) + "</td><td>" + _html_esc(d) +
-                        "</td><td style='text-align:right;font-weight:700'>" + str(pt2) + "</td></tr>"
-                        for t, ty, d, pt2 in ev_rows) + "</table>"
-                "<h2>Dropped Files</h2><ul>" + drop_html + "</ul>"
-                "<div id='tip'></div>"
-                "<script>"
-                "var DETAILS=" + _detail_js2 + ";"
-                "var EVELIST=" + ev_js + ";"
-                "var sc=1,tx=0,ty=0;"
-                "var world=document.getElementById('world'),vp=document.getElementById('vp'),tip=document.getElementById('tip');"
-                "function apply(){world.style.transform='translate('+tx+'px,'+ty+'px) scale('+sc+')';}"
-                "function zoom(f){var r=Math.min(2.5,Math.max(0.25,sc*f));sc=r;apply();}"
-                "function reset(){sc=1;tx=0;ty=0;apply();}"
-                "function bez(x1,y1,x2,y2){var dx=Math.abs(x2-x1)*0.5;return 'M'+x1+','+y1+' C'+(x1+dx)+','+y1+' '+(x2-dx)+','+y2+' '+x2+','+y2;}"
-                "var svg=document.getElementById('chainsvg');"
-                "function esc(s){var d=document.createElement('div');d.textContent=s==null?'':String(s);return d.innerHTML;}"
-                "function showMenu(key,tipkey){var m=document.getElementById('menu'),mt=document.getElementById('mt'),mb=document.getElementById('mb');"
-                "mt.textContent=key;var rows=DETAILS[tipkey]||[];"
-                "var h=rows.map(function(r){return \"<div class='mi'><span class='p'>+\"+r[2]+\"</span><div class='t'>\"+esc(r[0])+\"</div><div class='d'>\"+esc(r[1])+\"</div></div>\"}).join('');"
-                "if(!h)h=\"<div class='mi'><div class='d'>(no detail)</div></div>\";"
-                "mb.innerHTML=h;m.style.display='block';}"
-                "svg.querySelectorAll('g.nd').forEach(function(gn){"
-                "gn.addEventListener('mousemove',function(ev){var dk=gn.getAttribute('data-tipkey');"
-                "var rows=(DETAILS[dk]||[]).map(function(r){return esc(r[0])+' | '+esc(r[1])+' | +'+r[2];}).join('<br>');"
-                "tip.style.display='block';tip.innerHTML=rows||esc(gn.getAttribute('data-key'));"
-                "tip.style.left=(ev.clientX+14)+'px';tip.style.top=(ev.clientY+14)+'px';});"
-                "gn.addEventListener('mouseleave',function(){tip.style.display='none';});"
-                "gn.addEventListener('click',function(){showMenu(gn.getAttribute('data-key'),gn.getAttribute('data-tipkey'));});"
-                "});"
-                "var drag=null;"
-                "vp.addEventListener('mousedown',function(e){if(e.target.closest('#toolbar')||e.target.closest('#menu'))return;drag={x:e.clientX,y:e.clientY,tx:tx,ty:ty};vp.classList.add('drag');});"
-                "window.addEventListener('mousemove',function(e){if(!drag)return;tx=drag.tx+(e.clientX-drag.x);ty=drag.ty+(e.clientY-drag.y);apply();});"
-                "window.addEventListener('mouseup',function(){drag=null;vp.classList.remove('drag');});"
-                "vp.addEventListener('wheel',function(e){e.preventDefault();zoom(e.deltaY<0?1.12:0.89);},{passive:false});"
-                "apply();"
-                "</script></body></html>")
+            _seen.add(_p0)
+            _register(_p0, _dep, (tree.get(_p0) or {}).get('ppid') or 0)
+            for _c in kids.get(_p0, []):
+                if _c not in _seen and _c in tree:
+                    _q.append((_c, _dep + 1))
+        if _rk not in procs:
+            _register(_rk, 0, 0)
+        if pid not in procs and pid > 0:
+            _register(pid, 1 if _rk in procs and _rk != pid else 0, _rk if _rk != pid else 0)
+        for _p0 in order:
+            procs[_p0]['children'] = [c for c in kids.get(_p0, []) if c in procs and c != _p0]
+        if _rk in procs and procs[_rk]['score'] < total_score:
+            procs[_rk]['score'] = total_score
+
+        # ---------- 2. 相关进程 + 事件归因 ----------
+        # 同一恶意文件常被反复启动(每次新 PID, 行为树里各自为根)。旧版把这些 PID 的拦截
+        # 记录全堆到链主一张卡片上, 图里只有一个进程, 看不出多进程分支。这里把同名/同路径
+        # 的进程收成独立节点, 各自挂自己的行为, 再以"相关进程"边连到链主。
+        _REL_MAX = 8
+        try:
+            _related = _chain_related_processes(name, path)
+        except Exception:
+            _related = {}
+        _rel_pids = [p for p in _related if p not in procs]
+        _rel_pids.sort(key=lambda p: -(float((_related.get(p) or {}).get('ts') or 0)))
+        for _p in _rel_pids[:_REL_MAX]:
+            _register(_p, 1, _rk if _rk != _p else 0)
+            if _p not in procs:
+                continue
+            _info = _related.get(_p) or {}
+            if (not procs[_p]['name'] or procs[_p]['name'] == 'Unknown.exe') and _info.get('name'):
+                procs[_p]['name'] = str(_info.get('name'))
+            if not procs[_p]['path'] and _info.get('path'):
+                procs[_p]['path'] = str(_info.get('path'))
+            procs[_p]['rel'] = True
+            if _rk in procs and _rk != _p and _p not in procs[_rk]['children']:
+                procs[_rk]['children'].append(_p)
+                procs[_p]['ppid'] = _rk
+                procs[_p]['depth'] = 1
+        rows = _edr_get_chain_events(pid or _rk, name, path, events,
+                                     related_pids=list(procs.keys()))
+        tl = []
+        for _r in rows:
+            _tgt = int(_r.get('org') or 0)
+            if _tgt not in procs:
+                _tgt = _rk if _rk in procs else (order[0] if order else 0)
+            if _tgt not in procs:
+                continue
+            _r['tgt'] = _tgt
+            tl.append(_r)
+        for _r in tl:
+            _h, _o = _op_parts(_r['et'], _r['det'])
+            procs[_r['tgt']]['ops'].append({'ts': _r['ts'], 'et': _r['et'], 'det': _r['det'],
+                                            'pt': _r['pt'], 'head': _h, 'obj': _o})
+        for _p0 in order:
+            _ops = procs[_p0]['ops']
+            _ops.sort(key=lambda o: (o['ts'] or 0))
+            _contrib = sum(int(o['pt'] or 0) for o in _ops
+                           if o['et'] != 'intercept' and int(o['pt'] or 0) > 0)
+            procs[_p0]['contrib'] = _contrib
+            if _p0 == _rk:
+                procs[_p0]['score'] = max(int(procs[_p0]['score'] or 0),
+                                          int(total_score or 0))
+            else:
+                procs[_p0]['score'] = max(int(procs[_p0]['score'] or 0), _contrib)
+            if len(_ops) > 14:
+                procs[_p0]['more'] = len(_ops) - 14
+                procs[_p0]['ops'] = _ops[:14]
+
+        # ---------- 3. 卡片尺寸 + 树形布局 ----------
+        CARD_W, OP_H_T, OP_H_S, HEAD_H, EXEC_H = 372, 56, 38, 62, 96
+        PAD, VGAP = 28, 26
+        COL_X = CARD_W + 96
+
+        def _card_h(p0):
+            ops = procs[p0]['ops']
+            if not ops:
+                return HEAD_H + 30
+            return (HEAD_H + sum(OP_H_T if o.get('obj') else OP_H_S for o in ops)
+                    + (24 if procs[p0]['more'] else 4))
+
+        _cursor = {}
+        _placed = set()
+
+        def _place(p0, depth):
+            if p0 in _placed:
+                return
+            _placed.add(p0)
+            h = _card_h(p0)
+            kk = [c for c in procs[p0]['children'] if c not in _placed]
+            if kk:
+                for c in kk:
+                    _place(c, depth + 1)
+                _tops = [procs[c]['y'] for c in kk]
+                _bots = [procs[c]['y'] + procs[c]['h'] for c in kk]
+                y = (min(_tops) + max(_bots) - h) / 2.0
+            else:
+                y = _cursor.get(depth, PAD)
+            y = max(y, _cursor.get(depth, PAD))
+            procs[p0]['x'] = PAD + depth * COL_X
+            procs[p0]['y'] = int(round(y))
+            procs[p0]['h'] = h
+            _cursor[depth] = procs[p0]['y'] + h + VGAP
+
+        _place(_rk if _rk in procs else order[0], 0)
+        _maxdepth = max(procs[p0]['depth'] for p0 in order)
+        _ex_x = PAD + (_maxdepth + 1) * COL_X
+        _yb = max(procs[p0]['y'] + procs[p0]['h'] for p0 in order)
+        _ex_y = max(PAD, int((PAD + _yb - EXEC_H) / 2))
+        W = _ex_x + CARD_W + PAD
+        H = max(_yb, _ex_y + EXEC_H) + PAD
+
+        def _score_txt(p0):
+            sc = int(procs[p0]['score'] or 0)
+            return '{}/{}'.format(sc, EDR_SCORE_THRESHOLD) if p0 == _rk else '{} pts'.format(sc)
+
+        def _sev_of(p0):
+            sc = int(procs[p0]['score'] or 0)
+            pct = max(1, min(100, int(round(sc * 100.0 / max(1, EDR_SCORE_THRESHOLD))))) if sc else 0
+            if pct >= 60:
+                return 'high', pct
+            if pct >= 30:
+                return 'med', pct
+            if pct > 0:
+                return 'low', pct
+            return 'none', pct
+
+        def _op_html(op):
+            head = op.get('head') or ''
+            obj = op.get('obj') or ''
+            pt = int(op['pt'] or 0)
+            kind = _ET_KIND.get(op['et'], 'BEHAVIOR')
+            label = _ET_LABEL.get(op['et'], op['et'] or 'Event')
+            tip = '{} | Behavior: {} | {}'.format(_t(op['ts'], '%Y-%m-%d %H:%M:%S'), label,
+                                                 head + ((' | ' + obj) if obj else ''))
+            # 拦截记录的 confidence 不是 EDR 计分, 别显示成 "+90 分" 误导用户
+            _pts_html = ("<div class='opts conf' title='Interception confidence'>{0}</div>".format(pt)
+                         if op['et'] == 'intercept' else
+                         "<div class='opts{0}'>+{1}</div>".format('' if pt > 0 else ' zero', pt))
+            return ("<div class='op sev{3}' style='height:{6}px' data-tip='{0}'>"
+                    "<span class='dot'></span><div class='opb'><div class='ohd'>{1}{2}</div>{4}</div>"
+                    "{5}</div>").format(
+                        _attr(tip[:600]),
+                        "<span class='okind'>" + esc(kind) + "</span>",
+                        esc(head),
+                        '-h' if pt >= 10 else ('-m' if pt >= 5 else ('-l' if pt > 0 else '-n')),
+                        ("<div class='oob'>" + esc(obj) + "</div>") if obj else '',
+                        _pts_html, 56 if obj else 38)
+
+        card_parts = []
+        details = {}
+        for _p0 in order:
+            pr = procs[_p0]
+            sev, pct = _sev_of(_p0)
+            alive = pr['alive']
+            if alive is True:
+                st, stc = 'Running', 'on'
+            elif alive is False:
+                st, stc = 'Exited', 'off'
+            else:
+                st, stc = 'Unknown', 'unk'
+            ops_html = ''.join(_op_html(op) for op in pr['ops'])
+            if not pr['ops']:
+                ops_html = ("<div class='noop'>No direct behavior recorded (score comes from other processes in this chain)</div>"
+                            if (_p0 == _rk and total_score > 0) else
+                            "<div class='noop'>No behavior events recorded</div>")
+            if pr['more']:
+                ops_html += "<div class='moire'>+{} more behaviors not expanded - see the timeline below</div>".format(pr['more'])
+            dk = 'proc:{}'.format(_p0)
+            details[dk] = []
+            for op in pr['ops']:
+                _h, _o = _op_parts(op['et'], op['det'])
+                details[dk].append([_t(op['ts'], '%Y-%m-%d %H:%M:%S'),
+                                    '{} | {}'.format(_ET_LABEL.get(op['et'], op['et']),
+                                                     (_h + (' | ' + _o if _o else ''))[:500]),
+                                    '' if op['et'] == 'intercept' else int(op['pt'] or 0)])
+            if not details[dk]:
+                details[dk] = [[_t(time.time(), '%Y-%m-%d %H:%M:%S'),
+                                pr['path'] or '(no path recorded)', int(pr['score'] or 0)]]
+            tip = '{} (PID {}) | {} | score {} | {} behaviors'.format(
+                pr['name'], _p0, pr['path'] or '-', _score_txt(_p0), len(pr['ops']))
+            card_parts.append(
+                "<div class='card sev-{2}' data-key='{3}' data-label='{4}' data-tip='{5}' "
+                "style='left:{0}px;top:{1}px;width:{6}px;height:{7}px'>"
+                "<div class='chdr'><div class='crow1'><span class='cname'>{8}</span>"
+                "<span class='cscore'>{9}</span></div>"
+                "<div class='crow2'><span class='pill p-{10}'>{11}</span>"
+                "<span class='pill'>PID {12}</span><span class='pill risk-{2}'>{13}% RISK</span></div></div>"
+                "<div class='cops'>{14}</div></div>".format(
+                    pr['x'], pr['y'], sev, dk, _attr('{} (PID {})'.format(pr['name'], _p0)), _attr(tip),
+                    CARD_W, pr['h'], esc(pr['name']), _score_txt(_p0), stc, esc(st),
+                    _p0, pct, ops_html))
+
+        # 处置结果节点
+        _act_en = _ACTION_EN.get(str(action), str(action))
+        details['exec'] = [[_t(time.time(), '%Y-%m-%d %H:%M:%S'),
+                            'Action: {} | chain score {}/{}'.format(action, total_score, EDR_SCORE_THRESHOLD),
+                            int(total_score or 0)]]
+        card_parts.append(
+            "<div class='card exec' data-key='exec' data-label='Disposition' data-tip='{6}' "
+            "style='left:{0}px;top:{1}px;width:{2}px;height:{3}px'>"
+            "<div class='exh'>DISPOSITION</div><div class='exa'>{4}</div>"
+            "<div class='exm'>{5}</div></div>".format(
+                _ex_x, _ex_y, CARD_W, EXEC_H, esc(_act_en), esc(str(action)),
+                _attr('Chain score {}/{} | {}'.format(total_score, EDR_SCORE_THRESHOLD, _act_en))))
+
+        # 连线: 父->子(带关系标签); 叶子->处置结果
+        def _edge_label(pp, ch):
+            """父子关系证据: 父进程释放了子进程的镜像文件 -> drop & run; 同镜像 -> same image。"""
+            a = procs.get(pp) or {}
+            b = procs.get(ch) or {}
+            bp = str(b.get('path') or '')
+            ap = str(a.get('path') or '')
+            if not bp:
+                return ''
+            _dropped = set()
+            for op in (a.get('ops') or []):
+                if op['et'] in ('filedrop', 'dll_drop', 'mal_drop', 'driver_drop', 'infected_exec'):
+                    m = _re.search(r'[A-Za-z]:\\[^\s"\']+', op.get('det') or '')
+                    if m:
+                        _dropped.add(os.path.normcase(m.group(0).rstrip(' .;')))
+            if os.path.normcase(bp) in _dropped:
+                return 'drops ' + os.path.basename(bp)
+            if not b.get('rel'):
+                return ''
+            if ap and os.path.basename(ap).lower() == os.path.basename(bp).lower():
+                return 'same binary'
+            return 'related'
+        edge_parts = []
+        for _p0 in order:
+            pr = procs[_p0]
+            _pp = pr['ppid']
+            if _pp in procs and _pp != _p0:
+                x1 = procs[_pp]['x'] + CARD_W
+                y1 = procs[_pp]['y'] + procs[_pp]['h'] // 2
+                x2 = pr['x']
+                y2 = pr['y'] + pr['h'] // 2
+                _dx = max(36, int((x2 - x1) * 0.45))
+                edge_parts.append(
+                    "<path d='M{0},{1} C{2},{1} {3},{4} {5},{4}' class='e-{6}'/>".format(
+                        x1, y1, x1 + _dx, x2 - _dx, y2, x2, _sev_of(_p0)[0]))
+                _lbl = _edge_label(_pp, _p0)
+                if _lbl:
+                    edge_parts.append(
+                        "<text class='elab' x='{0}' y='{1}' text-anchor='middle'>{2}</text>".format(
+                            int((x1 + x2) / 2), int((y1 + y2) / 2) - 5, esc(_lbl)))
+        _leaf_x = max(procs[_p0]['x'] for _p0 in order)
+        for _p0 in order:
+            pr = procs[_p0]
+            if pr['x'] == _leaf_x:
+                x1 = pr['x'] + CARD_W
+                y1 = pr['y'] + pr['h'] // 2
+                edge_parts.append(
+                    "<path d='M{0},{1} C{2},{1} {3},{4} {5},{4}' class='e-exec'/>".format(
+                        x1, y1, x1 + 60, _ex_x - 60, _ex_y + EXEC_H // 2, _ex_x))
+
+        # ---------- 5. 下方表格 ----------
+        tl_rows = []
+        for _r in tl[:200]:
+            _h, _o = _op_parts(_r['et'], _r['det'])
+            _py = procs.get(_r['tgt']) or {}
+            tl_rows.append(
+                "<tr><td class='mono'>{0}</td><td class='pc'>{1}<span class='pid'>PID {2}</span></td>"
+                "<td><span class='tag'>{3}</span></td><td class='det'><div class='dh'>{4}</div>{5}</td>"
+                "<td class='num{6}'>{7}</td></tr>".format(
+                    _t(_r['ts'], '%H:%M:%S'), esc(_py.get('name') or '-'), _r['tgt'],
+                    esc(_ET_LABEL.get(_r['et'], _r['et'])), esc(_h),
+                    ("<div class='dobj'>" + esc(_o) + "</div>") if _o else '',
+                    '' if _r['pt'] > 0 else ' z',
+                    ('<span class="conf">{}</span>'.format(_r['pt']) if _r['et'] == 'intercept'
+                     else '+{}'.format(_r['pt']))))
+        proc_rows = ''.join(
+            "<tr><td class='pc'>{0}</td><td class='mono'>{1}</td><td>{2}</td>"
+            "<td class='mono'>{3}</td><td class='pathcell'>{4}</td></tr>".format(
+                esc(procs[_p0]['name']), _p0,
+                ('<span class="pill p-on">Running</span>' if procs[_p0]['alive'] is True else
+                 ('<span class="pill p-off">Exited</span>' if procs[_p0]['alive'] is False else
+                  '<span class="pill">Unknown</span>')),
+                _score_txt(_p0), esc(procs[_p0]['path'] or '-')) for _p0 in order)
+        _stats = {}
+        for _r in tl:
+            if _r['et'] in ('intercept', 'chain'):
+                continue          # 拦截记录/链动作不是计分规则
+            _s = _stats.setdefault(_ET_LABEL.get(_r['et'], _r['et']), [0, 0])
+            _s[0] += 1
+            _s[1] += int(_r['pt'] or 0)
+        _rules_sorted = sorted(_stats.items(), key=lambda kv: -kv[1][1])
+        rule_rows = ''.join(
+            "<tr><td><b>{0}</b></td><td>{1}</td><td class='num'>{2}</td></tr>".format(
+                esc(k), v[0], v[1]) for k, v in _rules_sorted)
+        hits = ''.join("<span class='hit'>{0}<b>{1}</b></span>".format(esc(k), v[0])
+                       for k, v in _rules_sorted[:8])
+        if not hits:
+            hits = "<span class='hit none'>No scoring behaviors recorded</span>"
+        dropped = []
+        try:
+            with _g_dropped_files_lock:
+                for _k in {pid, _rk}:
+                    for _f in sorted(_g_dropped_files.get(int(_k or 0)) or {}):
+                        if _f not in dropped:
+                            dropped.append(_f)
+        except Exception:
+            pass
+        for _r in tl:
+            if _r['et'] in ('filedrop', 'driver_drop', 'dll_drop', 'mal_drop', 'infected_exec'):
+                _m = _re.search(r'[A-Za-z]:\\[^\r\n"\']+', _r['det'] or '')
+                if _m:
+                    _fp = _m.group(0).rstrip(' .;')
+                    if _fp not in dropped:
+                        dropped.append(_fp)
+        dropped = dropped[:60]
+        drop_html = ''.join("<li>{}</li>".format(esc(f)) for f in dropped) or "<li class='none'>(none)</li>"
+        _first_ts = tl[0]['ts'] if tl else time.time()
+        _root = procs.get(_rk) or (procs.get(order[0]) if order else {})
+        _root_name = _root.get('name') or name or 'Unknown.exe'
+        _risk_pct = _sev_of(_rk)[1] if _rk in procs else 0
+        _narrative = ("{} (PID {}) triggered {} behavior records at {} - chain score {}/{}; "
+                      "disposition: {}.").format(
+            _root_name, _root.get('pid', _rk), len(tl), _t(_first_ts, '%Y-%m-%d %H:%M:%S'),
+            total_score, EDR_SCORE_THRESHOLD, _act_en)
+
+        css = (
+            "*{box-sizing:border-box}"
+            "body{margin:0;padding:22px 26px 46px;background:#f4f6f9;color:#1b2733;"
+            "font-family:'Segoe UI','Microsoft YaHei',sans-serif;font-size:13px;line-height:1.5}"
+            "h1{font-size:22px;margin:0;color:#0b3d91}"
+            "h2{font-size:14px;margin:26px 0 10px;color:#334155;display:flex;align-items:center;gap:8px}"
+            "h2:before{content:'';width:3px;height:14px;background:#1565c0;border-radius:2px}"
+            ".hd{display:flex;gap:18px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}"
+            ".hdmeta{color:#64748b;font-size:12px;margin-top:6px;word-break:break-all}"
+            ".hdmeta b{color:#1b2733}"
+            ".badge{background:#c62828;color:#fff;padding:3px 12px;border-radius:999px;"
+            "font-size:11.5px;font-weight:700;letter-spacing:.3px;white-space:nowrap}"
+            ".hdr{display:flex;flex-direction:column;align-items:flex-end;gap:8px}"
+            ".meter{display:flex;align-items:center;gap:9px;font-size:11.5px;color:#475569}"
+            ".meter .bar{width:180px;height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden}"
+            ".meter .bar i{display:block;height:100%;background:linear-gradient(90deg,#ef6c00,#c62828)}"
+            ".narr{margin:14px 0 4px;background:#fff;border:1px solid #e2e8f0;border-left:3px solid #c62828;"
+            "border-radius:10px;padding:10px 14px;font-size:12.5px;color:#334155}"
+            ".stats{display:flex;gap:10px;margin:14px 0 18px;flex-wrap:wrap}"
+            ".st{background:#fff;border:1px solid #e6ecf3;border-radius:12px;padding:9px 16px;min-width:104px}"
+            ".st b{display:block;font-size:17px;color:#0b3d91;line-height:1.2}"
+            ".st span{font-size:10.5px;color:#7b8a9a}"
+            ".gwrap{position:relative;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px}"
+            ".ghead{display:flex;align-items:center;gap:10px;padding:2px 4px 10px;flex-wrap:wrap}"
+            ".ghead b{font-size:13px;color:#0b3d91}"
+            ".ghead span{font-size:11px;color:#8b9aab}"
+            ".tools{margin-left:auto;display:flex;gap:6px}"
+            ".tools button{background:#fff;border:1px solid #dbe3ec;border-radius:8px;padding:4px 11px;"
+            "cursor:pointer;font-size:11.5px;color:#334155}"
+            ".tools button:hover{background:#f1f5f9;border-color:#c7d2de}"
+            "#vp{position:relative;overflow:hidden;background:#f8fafc;border:1px solid #e8eef5;"
+            "border-radius:10px;cursor:grab;user-select:none}"
+            "#vp.drag{cursor:grabbing}"
+            ".world{position:absolute;left:0;top:0;transform-origin:0 0}"
+            ".edges{position:absolute;left:0;top:0;pointer-events:none}"
+            ".edges path{fill:none;stroke-width:1.8;opacity:.75}"
+            ".e-high{stroke:#c62828}.e-med{stroke:#ef6c00}.e-low{stroke:#2e7d32}.e-none{stroke:#a8b6c5}"
+            ".e-exec{stroke:#ef9a9a;stroke-dasharray:6,5}"
+            ".elab{font-size:9.5px;fill:#94a3b8;font-family:Segoe UI,Microsoft YaHei,sans-serif}"
+            ".card{position:absolute;background:#fff;border:1px solid #e3e9f1;border-left:4px solid #a8b6c5;"
+            "border-radius:12px;box-shadow:0 1px 3px rgba(16,32,48,.06);overflow:hidden;cursor:pointer}"
+            ".card:hover{box-shadow:0 8px 24px rgba(16,32,48,.14);border-color:#cfd9e4}"
+            ".card.sev-high{border-left-color:#c62828}.card.sev-med{border-left-color:#ef6c00}"
+            ".card.sev-low{border-left-color:#2e7d32}.card.sev-none{border-left-color:#94a3b8}"
+            ".chdr{height:62px;padding:9px 12px 0;border-bottom:1px solid #eef2f7;background:#fbfcfe}"
+            ".crow1{display:flex;align-items:baseline;gap:8px}"
+            ".cname{font-size:13.5px;font-weight:700;color:#15233b;flex:1;white-space:nowrap;"
+            "overflow:hidden;text-overflow:ellipsis}"
+            ".cscore{font-size:12.5px;font-weight:700;color:#c62828;white-space:nowrap}"
+            ".cscore i{font-style:normal;font-weight:400;color:#94a3b8;font-size:10.5px}"
+            ".crow2{display:flex;gap:6px;margin-top:6px;align-items:center}"
+            ".pill{background:#eef2f7;color:#56687d;border-radius:6px;padding:1px 7px;font-size:10px;"
+            "white-space:nowrap}"
+            ".p-on{background:#e8f5e9;color:#2e7d32}.p-off{background:#eceff1;color:#78909c}"
+            ".p-unk{background:#fff8e1;color:#b26a00}"
+            ".risk-high{background:#fdecea;color:#c62828}.risk-med{background:#fff3e0;color:#ef6c00}"
+            ".risk-low{background:#e8f5e9;color:#2e7d32}.risk-none{background:#eceff1;color:#78909c}"
+            ".cops{height:calc(100% - 62px);overflow:hidden}"
+            ".op{display:flex;gap:7px;align-items:flex-start;height:38px;padding:6px 10px 6px 9px;"
+            "border-bottom:1px solid #f2f5f9}"
+            ".op:last-child{border-bottom:none}"
+            ".op:hover{background:#f8fbff}"
+            ".dot{width:7px;height:7px;border-radius:50%;margin-top:6px;flex:0 0 7px;background:#a8b6c5}"
+            ".sev-h .dot{background:#c62828}.sev-m .dot{background:#ef6c00}.sev-l .dot{background:#2e7d32}"
+            ".opb{flex:1;min-width:0}"
+            ".ohd{font-size:11.5px;line-height:16px;font-weight:600;color:#1e293b;white-space:nowrap;overflow:hidden;"
+            "text-overflow:ellipsis}"
+            ".okind{display:inline-block;font-size:8.5px;font-weight:700;letter-spacing:.5px;color:#64748b;"
+            "background:#eef2f7;border-radius:4px;padding:0 4px;margin-right:5px;vertical-align:1px}"
+            ".oob{font-size:10.5px;color:#64748b;line-height:13px;margin-top:1px;display:-webkit-box;"
+            "-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all}"
+            ".opts{font-size:11px;font-weight:700;color:#c62828;min-width:28px;text-align:right;margin-top:1px}"
+            ".opts.zero{color:#b0bec5;font-weight:500}"
+            ".opts.conf{color:#78909c;font-weight:600;font-size:10px;background:#eef2f7;border-radius:5px;"
+            "padding:0 5px;text-align:center}"
+            ".conf{color:#78909c;font-weight:600;background:#eef2f7;border-radius:5px;padding:0 6px;"
+            "font-size:10px}"
+            ".noop{height:30px;padding:7px 12px;font-size:11px;color:#94a3b8}"
+            ".moire{height:24px;padding:3px 12px;font-size:10px;color:#8b9aab;background:#fafbfd}"
+            ".card.exec{border-left-color:#b71c1c;background:#fffafa;display:flex;flex-direction:column;"
+            "justify-content:center;padding:0 16px;cursor:default}"
+            ".exh{font-size:11px;color:#78909c;letter-spacing:.6px}"
+            ".exa{font-size:17px;font-weight:700;color:#b71c1c;margin:2px 0}"
+            ".exm{font-size:10.5px;color:#94a3b8}"
+            ".legend{display:flex;gap:14px;flex-wrap:wrap;padding:9px 4px 0;font-size:10.5px;color:#7b8a9a}"
+            ".legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}"
+            "#tip{position:fixed;display:none;z-index:60;max-width:420px;background:#1e293b;color:#e2e8f0;"
+            "font-size:11.5px;line-height:1.5;padding:8px 11px;border-radius:8px;pointer-events:none;"
+            "box-shadow:0 8px 24px rgba(0,0,0,.28);word-break:break-all}"
+            "#menu{position:absolute;display:none;right:12px;top:52px;width:344px;max-height:320px;"
+            "overflow:auto;background:#fff;border:1px solid #dfe7f0;border-radius:12px;z-index:20;"
+            "box-shadow:0 12px 34px rgba(16,32,48,.18);padding:12px}"
+            "#menu .mh{display:flex;align-items:center;gap:8px;margin-bottom:6px}"
+            "#menu .mh h3{margin:0;font-size:12.5px;color:#0b3d91;flex:1;word-break:break-all}"
+            "#mclose{border:none;background:#eef2f7;color:#475569;width:22px;height:22px;border-radius:6px;"
+            "cursor:pointer;font-size:13px;line-height:1}"
+            ".mi{border-top:1px solid #f1f5f9;padding:6px 0;font-size:11px;position:relative}"
+            ".mi:first-child{border-top:none}"
+            ".mi .t{color:#94a3b8;font-size:10px}"
+            ".mi .d{color:#334155;margin-top:1px;word-break:break-all}"
+            ".mi .p{position:absolute;right:0;top:6px;color:#c62828;font-weight:700}"
+            "table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e6ecf3;"
+            "border-radius:10px;overflow:hidden}"
+            "th{background:#f7f9fc;color:#64748b;font-size:10.5px;text-align:left;font-weight:600;"
+            "padding:7px 10px;border-bottom:1px solid #e6ecf3;white-space:nowrap}"
+            "td{padding:7px 10px;border-bottom:1px solid #f3f6fa;font-size:11.5px;vertical-align:top}"
+            "tr:last-child td{border-bottom:none}"
+            ".mono{font-family:'Consolas','Microsoft YaHei',monospace;color:#64748b;white-space:nowrap}"
+            ".pc{font-weight:600;color:#1e293b}.pc .pid{display:block;color:#94a3b8;font-weight:400;"
+            "font-size:10px}"
+            ".tag{display:inline-block;background:#eef2f7;color:#475569;border-radius:6px;padding:1px 7px;"
+            "font-size:10px;white-space:nowrap}"
+            ".det .dh{color:#1e293b;font-weight:600;word-break:break-word}"
+            ".det .dobj{color:#64748b;font-size:10.5px;margin-top:2px;word-break:break-all}"
+            ".num{text-align:right;font-weight:700;color:#c62828;white-space:nowrap}"
+            ".num.z{color:#b0bec5;font-weight:500}"
+            ".pathcell{font-family:'Consolas',monospace;font-size:10px;color:#64748b;word-break:break-all}"
+            ".hits{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}"
+            ".hit{background:#fff1f0;border:1px solid #ffd7d3;color:#b3261e;border-radius:999px;"
+            "padding:2px 10px;font-size:11px}"
+            ".hit b{background:#c62828;color:#fff;border-radius:999px;padding:0 6px;margin-left:6px;"
+            "font-size:10px}"
+            ".hit.none{background:#f1f5f9;border-color:#e2e8f0;color:#94a3b8}"
+            ".files{margin:0;padding:0;list-style:none;background:#fff;border:1px solid #e6ecf3;"
+            "border-radius:10px;overflow:hidden}"
+            ".files li{padding:6px 12px;border-bottom:1px solid #f3f6fa;font-family:'Consolas',monospace;"
+            "font-size:10.5px;color:#475569;word-break:break-all}"
+            ".files li:last-child{border-bottom:none}"
+            ".files li.none{color:#94a3b8;font-family:inherit}"
+            ".foot{margin-top:26px;color:#94a3b8;font-size:10.5px;text-align:right}"
+        )
+        js = (
+            "(function(){"
+            "var vp=document.getElementById('vp'),world=document.getElementById('world'),"
+            "tip=document.getElementById('tip'),menu=document.getElementById('menu'),"
+            "mt=document.getElementById('mt'),mb=document.getElementById('mb');"
+            "var W=__W__,H=__H__;var D=__DETAILS__;var sc=1,tx=0,ty=0,drag=null,moved=false;"
+            "function apply(){world.style.transform='translate('+tx+'px,'+ty+'px) scale('+sc+')';}"
+            "function fit(){var w=vp.clientWidth-28,h=vp.clientHeight-28;if(w<=0||h<=0)return;"
+            "sc=Math.min(1,w/W,h/H);if(sc<0.25)sc=0.25;"
+            "tx=Math.max(6,(vp.clientWidth-W*sc)/2);ty=Math.max(6,(vp.clientHeight-H*sc)/2);apply();}"
+            "function zoom(f,px,py){var n=Math.max(0.25,Math.min(2.5,sc*f));"
+            "if(px==null){px=vp.clientWidth/2;py=vp.clientHeight/2;}"
+            "tx=px-(px-tx)*(n/sc);ty=py-(py-ty)*(n/sc);sc=n;apply();}"
+            "function esc(s){var d=document.createElement('div');d.textContent=s==null?'':String(s);"
+            "return d.innerHTML;}"
+            "function showTip(t,x,y){if(!t){tip.style.display='none';return;}"
+            "tip.textContent=t;tip.style.display='block';var r=tip.getBoundingClientRect(),"
+            "L=x+16,T=y+16;if(L+r.width>window.innerWidth-10)L=x-r.width-16;"
+            "if(T+r.height>window.innerHeight-10)T=y-r.height-16;"
+            "tip.style.left=Math.max(8,L)+'px';tip.style.top=Math.max(8,T)+'px';}"
+            "function showMenu(k,label){var rows=D[k]||[];mt.textContent=label||k;"
+            "mb.innerHTML=rows.length?rows.map(function(r){return \"<div class='mi'>\"+(r[2]===''?'':\"<span class='p'>+\"+r[2]+\"</span>\")+\"<div class='t'>\"+esc(r[0])+\"</div><div class='d'>\"+esc(r[1])+\"</div></div>\";}).join(''):\"<div class='mi'><div class='d'>(no detail)</div></div>\";"
+            "menu.style.display='block';}"
+            "function hideMenu(){menu.style.display='none';}"
+            "document.querySelectorAll('[data-key]').forEach(function(el){"
+            "el.addEventListener('click',function(e){e.stopPropagation();if(moved)return;"
+            "showMenu(el.getAttribute('data-key'),el.getAttribute('data-label'));});"
+            "el.addEventListener('mousemove',function(e){showTip(el.getAttribute('data-tip'),e.clientX,e.clientY);});"
+            "el.addEventListener('mouseleave',function(){tip.style.display='none';});});"
+            "vp.addEventListener('mousedown',function(e){drag={x:e.clientX,y:e.clientY,tx:tx,ty:ty};"
+            "moved=false;vp.classList.add('drag');});"
+            "window.addEventListener('mousemove',function(e){if(!drag)return;"
+            "var dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>4)moved=true;"
+            "tx=drag.tx+dx;ty=drag.ty+dy;apply();});"
+            "window.addEventListener('mouseup',function(){drag=null;vp.classList.remove('drag');});"
+            "vp.addEventListener('wheel',function(e){e.preventDefault();var r=vp.getBoundingClientRect();"
+            "zoom(e.deltaY<0?1.12:0.9,e.clientX-r.left,e.clientY-r.top);},{passive:false});"
+            "vp.addEventListener('click',function(e){if(!e.target.closest('[data-key]'))hideMenu();});"
+            "document.getElementById('mclose').addEventListener('click',hideMenu);"
+            "document.addEventListener('keydown',function(e){if(e.key==='Escape')hideMenu();});"
+            "document.querySelectorAll('#tools button').forEach(function(b){b.addEventListener('click',function(){"
+            "var a=b.getAttribute('data-act');if(a==='in')zoom(1.2);else if(a==='out')zoom(0.83);"
+            "else if(a==='fit')fit();else{sc=1;tx=0;ty=0;apply();}});});"
+            "window.addEventListener('resize',function(){fit();});"
+            "setTimeout(fit,20);window.addEventListener('load',fit);})();"
+        )
+
+        _legend = ("<div class='legend'><span><i style='background:#c62828'></i>High (10+ pts)</span>"
+                   "<span><i style='background:#ef6c00'></i>Medium (5-9 pts)</span>"
+                   "<span><i style='background:#2e7d32'></i>Low (1-4 pts)</span>"
+                   "<span><i style='background:#94a3b8'></i>Recorded (0 pts)</span>"
+                   "<span><i style='background:#ef9a9a'></i>dashed = converges to disposition</span></div>")
+        # 画布高度随内容增长(上限 1000): 旧版固定 720 要么大片空白, 要么把长卡片压到 8px 字
+        _vp_h = int(max(240, min(1500, H + 24)))
+        _detail_js = json.dumps(details, ensure_ascii=False).replace('</', '<\\/')
+
+        html = []
+        html.append("<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
+                    "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                    "<title>Attack Chain Report - {} (PID {})</title>".format(esc(_root_name), _rk))
+        html.append("<style>" + css + "</style></head><body>")
+        html.append(
+            "<div class='hd'><div><h1>Attack Chain Report</h1>"
+            "<div class='hdmeta'><b>{0}</b> · PID {1} · {2}</div>"
+            "<div class='hdmeta'>{3}</div></div>"
+            "<div class='hdr'><span class='badge'>{4}</span>"
+            "<div class='meter'><span>Chain score</span><div class='bar'><i style='width:{5}%'></i></div>"
+            "<b>{6}/{7}</b></div></div></div>".format(
+                esc(_root_name), _root.get('pid', _rk), esc(_t(_first_ts, '%Y-%m-%d %H:%M:%S')),
+                esc(_root.get('path') or path or '-'), esc(str(action)), min(100, _risk_pct),
+                total_score, EDR_SCORE_THRESHOLD))
+        html.append("<div class='narr'>" + esc(_narrative) + "</div>")
+        html.append("<div class='stats'>"
+                    "<div class='st'><b>{}</b><span>Behavior events</span></div>"
+                    "<div class='st'><b>{}</b><span>Processes</span></div>"
+                    "<div class='st'><b>{}%</b><span>Chain risk</span></div>"
+                    "<div class='st'><b>{}</b><span>Generated</span></div></div>".format(
+                        len(tl), len(order), _risk_pct, _t(time.time(), '%H:%M:%S')))
+        html.append(
+            "<div class='gwrap'><div class='ghead'><b>EDR Behavior Chain Topology</b>"
+            "<span>Each card lists what that process actually did - click a card for full details - drag to pan / wheel to zoom</span>"
+            "<div class='tools' id='tools'><button data-act='fit'>Fit</button>"
+            "<button data-act='in'>+</button><button data-act='out'>−</button>"
+            "<button data-act='reset'>Reset</button></div></div>"
+            "<div id='vp' style='height:{}px'><div class='world' id='world'>"
+            "<svg class='edges' width='{}' height='{}'>{}</svg>{}</div></div>{}</div>".format(
+                _vp_h, W, H, ''.join(edge_parts), ''.join(card_parts), _legend))
+        html.append("<h2>Attack Timeline</h2>"
+                    "<div class='hits'>" + hits + "</div>"
+                    "<table><thead><tr><th>Time</th><th>Process</th><th>Behavior</th>"
+                    "<th>What it did</th><th style='text-align:right'>Points</th></tr></thead><tbody>"
+                    + ''.join(tl_rows) + "</tbody></table>")
+        html.append("<h2>Processes</h2><table><thead><tr><th>Process</th><th>PID</th><th>State</th>"
+                    "<th>Score</th><th>Path</th></tr></thead><tbody>" + proc_rows + "</tbody></table>")
+        html.append("<h2>Hit Rules</h2><table><thead><tr><th>Behavior</th><th>Count</th>"
+                    "<th style='text-align:right'>Total</th></tr></thead><tbody>" +
+                    (rule_rows or "<tr><td colspan='3'>(none)</td></tr>") + "</tbody></table>")
+        html.append("<h2>Dropped Files</h2><ul class='files'>" + drop_html + "</ul>")
+        html.append("<div class='foot'>Generated by SevenEndPoint EDR · {} · report dir: Line/</div>".format(
+            _t(time.time(), '%Y-%m-%d %H:%M:%S')))
+        html.append("<div id='tip'></div>"
+                    "<div id='menu'><div class='mh'><h3 id='mt'></h3>"
+                    "<button id='mclose' title='Close'>×</button></div><div id='mb'></div></div>"
+                    "<script>" + js.replace('__W__', str(int(W))).replace('__H__', str(int(H)))
+                    .replace('__DETAILS__', _detail_js) + "</script>")
+        html.append("</body></html>")
+
         fname = "chain_{}_{}.html".format(int(pid or 0), time.strftime('%Y%m%d_%H%M%S'))
         fpath = os.path.join(LINE_REPORT_DIR, fname)
         with open(fpath, 'w', encoding='utf-8') as f:
-            f.write(html)
+            f.write(''.join(html))
         _g_last_chain_html = fpath
         try:
             import time as _tm
             with _g_report_dedup_lock:
                 _g_report_dedup[_rk] = (_tm.monotonic(), fpath)
+                if _ikey:
+                    _g_report_dedup[_ikey] = (_tm.monotonic(), fpath)
+                if len(_g_report_dedup) > 400:      # 定期清理, 防长跑累积
+                    _cut = _tm.monotonic() - 300.0
+                    for _k2 in [k for k, v2 in _g_report_dedup.items() if v2[0] < _cut]:
+                        _g_report_dedup.pop(_k2, None)
         except Exception:
             pass
         _log("[EDR溯源] 攻击链报告已生成: {}".format(fpath))
-        _edr_log("REPORT {}({}) -> {} ({} events)".format(name, pid, fpath, len(rows)))
+        _edr_log("REPORT {}({}) -> {} ({} events / {} procs)".format(
+            name, pid, fpath, len(tl), len(order)))
         # 只保留最近 100 份报告
         try:
             olds = sorted(os.listdir(LINE_REPORT_DIR))
@@ -1763,6 +2099,7 @@ def _edr_report_chain(pid, name, path, events, action='blocked'):
     except Exception as e:
         _log("[EDR溯源] 报告生成失败: {}".format(e))
         return None
+
 
 def _html_esc(s):
     return (str(s).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
@@ -2503,6 +2840,8 @@ def _notify(title, body, pid=None, name=None, path=None):
 _g_agent_events = _collections.deque(maxlen=600)
 _g_agent_events_lock = threading.Lock()
 _g_agent_events_total = [0]   # 累计事件数(含已滚出的)
+_g_agent_rel_total = [0]      # 累计放行(未阻断)事件数: 横幅 Released Events 用累计口径,
+_g_agent_blk_total = [0]      # 累计阻断事件数: 队列只留600条, 数队列会把已滚出的事件算丢
 _g_agent_return_total = [0]   # ETW 文件模式放行记录(用户 2026-12-02: 只增长数字, 不写日志/Event/主界面)
 
 _AGENT_EVT_CN = {
@@ -2514,8 +2853,11 @@ _AGENT_EVT_CN = {
 }
 
 def _agent_evt_cn(behavior):
-    """行为标识 -> 英文事件名(未映射的原样透传)。"""
-    return _AGENT_EVT_CN.get(str(behavior or ''), str(behavior or 'Unknown Event'))
+    """行为标识 -> 英文事件名(未映射的原样透传)。驱动事件 Kernel-xxx 统一为 'Kernel xxx'。"""
+    b = str(behavior or '')
+    if b.startswith('Kernel-'):
+        return 'Kernel ' + b[7:].replace('_', ' ')
+    return _AGENT_EVT_CN.get(b, b or 'Unknown Event')
 
 def _record_agent_event(behavior, detail='', pid=0, score=0, blocked=False, module='',
                         source='agent', action=''):
@@ -2535,6 +2877,11 @@ def _record_agent_event(behavior, detail='', pid=0, score=0, blocked=False, modu
                 'action': str(action)[:24],
                 'module': str(module or '')[:260]})
             _g_agent_events_total[0] += 1
+            # 横幅统计用累计口径: 事件滚出600条环形缓冲后 sum(队列) 会算丢
+            if bool(blocked):
+                _g_agent_blk_total[0] += 1
+            else:
+                _g_agent_rel_total[0] += 1
     except Exception:
         pass
 
@@ -2908,18 +3255,10 @@ class _ConsoleHandler(_BaseHTTPHandler):
                     _pid = int(qs.get('pid', '0') or 0)
                 except Exception:
                     _pid = 0
-                if _pid > 0 and os.path.isdir(LINE_REPORT_DIR):
-                    pref = 'chain_{}_'.format(_pid)
-                    try:
-                        for f in os.listdir(LINE_REPORT_DIR):
-                            if f.startswith(pref) and f.endswith('.html'):
-                                fp = os.path.join(LINE_REPORT_DIR, f)
-                                chains.append({'file': f, 'mtime': time.strftime(
-                                    '%Y-%m-%d %H:%M:%S', time.localtime(os.path.getmtime(fp)))})
-                    except Exception:
-                        pass
-                    chains.sort(key=lambda c: c['mtime'], reverse=True)
-                self._json({'ok': True, 'pid': _pid, 'chains': chains[:10]})
+                _qname = str(qs.get('name') or '').strip()
+                if _pid > 0 or _qname:
+                    chains = _chain_report_lookup(_pid, _qname, 10)
+                self._json({'ok': True, 'pid': _pid, 'name': _qname, 'chains': chains})
                 return
             if p.startswith('/line/'):
                 # 攻击链报告静态服务(仅 Line 目录下的 .html, 防目录穿越)
@@ -2962,11 +3301,10 @@ class _ConsoleHandler(_BaseHTTPHandler):
                 # 横幅统计(SevenAgent ETA): 统一事件流(SevenAgent 消息 + 主防拦截/放行镜像)后,
                 # 事件流是单一事实源 —— 拦截记录已镜像进事件, 不再对 _g_intercept_records 重复计数。
                 # ETW 文件模式的放行记录(batch)不在事件流里(用户口径: 只增长数字), 单独累加。
-                try:
-                    _rel = sum(1 for e in _events if not e.get('blocked')) + _g_agent_return_total[0]
-                    _blk = sum(1 for e in _events if e.get('blocked'))
-                except Exception:
-                    _rel = _blk = 0
+                # Released/Blocked 用累计计数器(_record_agent_event 维护), 不数 600 条环形缓冲:
+                # 驱动/ETA 事件滚出缓冲后数队列口径会把数字算回去, 横幅看起来永远不涨。
+                _rel = int(_g_agent_rel_total[0]) + _g_agent_return_total[0]
+                _blk = int(_g_agent_blk_total[0])
                 self._json({'ok': True,
                             'settings': dict(g_settings),
                             'notifications': _nots,
@@ -4860,11 +5198,15 @@ class _WTFileInfo(ctypes.Structure):
                 ('hFile', ctypes.c_void_p), ('pgKnownSubject', ctypes.c_void_p)]
 
 class _WTData(ctypes.Structure):
+    # 字段顺序必须与 x64 WINTRUST_DATA 完全一致: dwStateAction 紧跟 dwUnionChoice,
+    # pFile 才落在 union 的偏移上。原顺序(pFile 提前)把 dwStateAction 写到
+    # pwszURLReference 偏移 -> WinVerifyTrust 必然异常 -> _authenticode_ok 永远
+    # False -> 受信签名程序(OneDrive/WeChatAppEx 等)全被 kill-first 误杀。
     _fields_ = [('cbStruct', ctypes.c_ulong),
                 ('pPolicyCallbackData', ctypes.c_void_p), ('pSIPClientData', ctypes.c_void_p),
                 ('dwUIChoice', ctypes.c_ulong), ('fdwRevocationChecks', ctypes.c_ulong),
-                ('dwUnionChoice', ctypes.c_ulong), ('pFile', ctypes.c_void_p),
-                ('dwStateAction', ctypes.c_ulong), ('hWVTStateData', ctypes.c_void_p),
+                ('dwUnionChoice', ctypes.c_ulong), ('dwStateAction', ctypes.c_ulong),
+                ('pFile', ctypes.c_void_p), ('hWVTStateData', ctypes.c_void_p),
                 ('pwszURLReference', ctypes.c_void_p), ('dwProvFlags', ctypes.c_ulong),
                 ('dwUIContext', ctypes.c_ulong), ('pSignatureSettings', ctypes.c_void_p)]
 
@@ -6587,6 +6929,10 @@ class HomePage(ScrollPage):
         self.status_sub.setFont(QFont("Microsoft YaHei", 10))
         self.status_sub.setStyleSheet(f"background: transparent; color: rgb({th['text_secondary'].red()},{th['text_secondary'].green()},{th['text_secondary'].blue()});")
         sl.addWidget(self.status_sub)
+        self.driver_label = QLabel("Kernel driver: 检测中...")
+        self.driver_label.setFont(QFont("Microsoft YaHei", 9))
+        self.driver_label.setStyleSheet(f"background: transparent; color: rgb({th['text_secondary'].red()},{th['text_secondary'].green()},{th['text_secondary'].blue()});")
+        sl.addWidget(self.driver_label)
         self.addWidget(status_card)
         engine_card = CardWidget()
         engine_card.setFixedHeight(110)
@@ -6623,6 +6969,19 @@ class HomePage(ScrollPage):
         self._log_timer.start(100)
 
     def _refresh_log(self):
+        try:
+            st = _g_drv_status
+            if st.get('worker'):
+                # 事件数显示 recv=收到的全部驱动事件(含被豁免的), 豁免不吞计数
+                txt = ('Kernel driver: 已加载运行 (阻断{} · 事件{})'.format(
+                    st.get('blocks', 0), st.get('recv', st.get('events', 0)))
+                    if st.get('connected') else 'Kernel driver: Agent 启动中...')
+            else:
+                txt = 'Kernel driver: 未启用 (组件缺失或启动失败)'
+            if hasattr(self, 'driver_label') and self.driver_label.text() != txt:
+                self.driver_label.setText(txt)
+        except Exception:
+            pass
         if _g_log_lines:
             text = "\n".join(_g_log_lines[-500:])
             if self.log_widget.toPlainText() != text:
@@ -10202,6 +10561,7 @@ class RealtimeMonitor:
         self._sandbox_pids_lock = threading.Lock()
         self._sandbox_listen_port = 19777  # SevenSandbox 默认上报端口(未用 -p 覆盖)
         self._virtualized_paths = set()  # 已虚拟化运行的文件路径(lower)
+        self._sandbox_exempt_logged = set()  # 豁免日志去重(pid)
         self._vz_sessions = {}  # path_lower -> {'pids':set, 't':启动时间}: 沙箱实例会话(PID全退出->解除豁免)
         self._vz_sessions_lock = threading.Lock()
         self._init_native()
@@ -10812,13 +11172,21 @@ class RealtimeMonitor:
             # 沙箱豁免(中心收口): SevenSandbox 上报的沙箱内进程一律不终止,
             # 覆盖所有调用方(僵尸击杀/快速拦截/链终止/看门狗/威胁标签) —— 主防不与沙箱对抗
             if self._is_sandbox_pid(pid):
-                _log("[沙箱] 豁免沙箱进程 PID={} (虚拟化实例不终止)".format(pid))
+                if pid not in self._sandbox_exempt_logged:
+                    self._sandbox_exempt_logged.add(pid)
+                    if len(self._sandbox_exempt_logged) > 256:
+                        self._sandbox_exempt_logged.clear()
+                    _log("[沙箱] 豁免沙箱进程 PID={} (虚拟化实例不终止)".format(pid))
                 return False, 0
             # Sandboxie 服务/基础设施强制豁免 (SBIE2204 根因: RpcSs/DcomLaunch 被连坐击杀)
             try:
                 _sbp = self._get_process_path(int(pid))
                 if _is_sandboxie_critical(_sbp):
-                    _log("[沙箱] 豁免 Sandboxie 基础设施 PID={} [{}] (服务强制保留)".format(pid, _sbp))
+                    if pid not in self._sandbox_exempt_logged:
+                        self._sandbox_exempt_logged.add(pid)
+                        if len(self._sandbox_exempt_logged) > 256:
+                            self._sandbox_exempt_logged.clear()
+                        _log("[沙箱] 豁免 Sandboxie 基础设施 PID={} [{}] (服务强制保留)".format(pid, _sbp))
                     return False, 0
                 if _is_boxed_path(_sbp):
                     _log("[沙箱] 豁免盒子内进程 PID={} [{}] (虚拟化实例路径豁免)".format(pid, _sbp))
@@ -11674,7 +12042,9 @@ class RealtimeMonitor:
                                 continue
                             # 自家工具目录(Infrasonic=kvc/defendnot, SevenEngine): 永不拦截
                             # 且清除历史拦截标记, 否则kvc.exe被当恶意反复击杀,PPL保护无法执行
-                            if _in_infrasonic_dir(path) or _in_engine_dir(path):
+                            if _in_infrasonic_dir(path) or _in_engine_dir(path)                                     or _is_sandboxie_critical(path):
+                                # Sandboxie 基础设施(服务/界面/Start)与自家工具同待遇:
+                                # 不进spawn队列(否则被扫描->放行->os.startfile误重启SbieSvc)
                                 with self._terminated_lock:
                                     self._terminated_paths.pop(path.lower(), None)
                                 continue
@@ -11695,6 +12065,10 @@ class RealtimeMonitor:
                             elif is_zombie and _inflight:
                                 # 引擎判决进行中: 不预杀同胞实例(判恶->看门狗接管, 判白->解除标记), 拦截权在判决
                                 pass
+                            elif is_zombie and is_system_path(path):
+                                # 系统目录工具(netsh/reg等)永不重复击杀, 清除历史误标记 (乱杀修复)
+                                with self._terminated_lock:
+                                    self._terminated_paths.pop(path.lower(), None)
                             elif is_zombie:
                                 _z_ok, _z_access = self._terminate_process(pid)
                                 if _z_ok:
@@ -11779,7 +12153,9 @@ class RealtimeMonitor:
                                         _parent_norm = _pp_is_sys or (_ppname in self._NORMAL_LAUNCHER_NAMES)
                                         if _cmd_ok and _cmdline and any(t in _cmdline.lower() for t in self._SELF_KILL_TOKENS):
                                             _danger = _fname_lower + '(针对安全组件)'
-                                        elif not _parent_norm:
+                                        elif not _parent_norm and _cmd_ok and _cmdline and not is_system_path(path):
+                                            # 名称击杀必须有可读命令行证据, 且不针对系统目录工具:
+                                            # (no cmdline) 的 netsh/reg 被无辜击杀的乱杀修复。
                                             _danger = _fname_lower
                                             if not _cmdline:
                                                 _cmdline = f'(no cmdline) {name}'
@@ -11791,7 +12167,9 @@ class RealtimeMonitor:
                                             _record_behavior(pid, name, path, ppid, '危险命令终止', f'触发:{_danger}')
                                             # 修复: 此处遗留set的.add(), OrderedDict下抛AttributeError,
                                             # 中断_process_loop致_known_pids永不更新 -> 全量进程每轮重复入队占死Worker
-                                            self._mark_terminated_path(path.lower())
+                                            # 系统目录工具不进重复启动黑名单 (netsh/reg 乱杀修复)
+                                            if not is_system_path(path):
+                                                self._mark_terminated_path(path.lower())
                                             continue
                                     if not _danger and not is_system_path(path):
                                         # EDR: 任何脚本运行(cmd/bat/ps1/js/vbs/命令行) +5, 记录其命令
@@ -12052,6 +12430,11 @@ class RealtimeMonitor:
             # 扫描判恶已拦截的路径再次启动: 直接击杀 + Threat Block 通知, 不再重复扫描流程
             with self._terminated_lock:
                 _rep_blocked = path.lower() in self._terminated_paths
+            if _rep_blocked and is_system_path(path):
+                # 系统目录工具从不重复击杀, 清除历史误标记 (乱杀修复)
+                with self._terminated_lock:
+                    self._terminated_paths.pop(path.lower(), None)
+                _rep_blocked = False
             if _rep_blocked:
                 _ok, _acc = self._terminate_process(pid)
                 if _ok:
@@ -12117,6 +12500,14 @@ class RealtimeMonitor:
                 _sig_name = _extract_signer(path)
             except Exception:
                 _sig_name = None
+            if not _sig_name:
+                # pefile 缺失/读取失败时, 用 WinVerifyTrust 全链验证兜底:
+                # 修复 OneDrive/FileCoAuth 等受信签名程序被 kill-first 误杀。
+                try:
+                    if _authenticode_ok(path):
+                        _sig_name = 'AuthenticodeTrusted'
+                except Exception:
+                    pass
             if _sig_name:
                 _sl = _sig_name.lower()
                 if any(t in _sl for t in _TRUSTED_SIGNER_TOKENS):
@@ -14346,9 +14737,14 @@ class SevenEndPointWindow(QWidget):
                 _ui_launch()   # 可选 UI 模块: 控制台就绪后立即拉起(PPL 封顶前)
             except Exception as e:
                 _log(f"[UI模块] 启动失败: {e}")
+        def _task_drv():
+            try:
+                behavior_driver_start()
+            except Exception as e:
+                _log(f"[驱动] 启动失败: {e}")
         _threads = []
         for _task in (_task_edr, _task_file, _task_mbr, _task_memory, _task_etw, _task_wsc,
-                      _task_pool_prewarm, _task_ppl, _task_console):
+                      _task_pool_prewarm, _task_ppl, _task_console, _task_drv):
             _t = threading.Thread(target=_task, daemon=True)
             _t.start()
             _threads.append(_t)
@@ -14761,11 +15157,421 @@ def _on_app_exit(window=None, tray=None):
     QApplication.quit()
 
 
+# ============================ BehaviorDriver 内核驱动接入 ============================
+# SevenEDRDriver.sys (minifilter+内核回调) + SevenDriverAgent.exe worker (TCP 47652 JSONL)。
+# 主程序作为 TCP 客户端消费事件: 规范化日志 + 事件流计数 + block 累计 4 次 → 终止同名进程+全部子代。
+# 生命周期: 防护启动时 worker 自动装驱动并连接; 退出时杀 worker + unload 驱动。
+BEHAVIOR_DRIVER_DIR = os.path.join(INFRASONIC_DIR, 'BehaviorDriver')
+DRV_AGENT_EXE = os.path.join(BEHAVIOR_DRIVER_DIR, 'SevenDriverAgent.exe')
+DRV_SYS_PATH = os.path.join(BEHAVIOR_DRIVER_DIR, 'SevenEDRDriver.sys')
+DRV_AGENT_PORT = 47652
+DRV_BLOCK_KILL_THRESHOLD = 4
+_g_drv_status = {'installed': False, 'worker': False, 'connected': False,
+                 'events': 0, 'blocks': 0, 'recv': 0}
+_g_drv_agent_proc = None
+_g_drv_client_thread_started = False
+_g_drv_lock = threading.Lock()
+_g_drv_block_by_pid = {}    # pid -> [count, name, path]
+_g_drv_block_by_name = {}   # name_lower -> count
+_g_drv_kill_done = set()    # 已触发终止的 name_lower(防重复整链击杀)
+_g_drv_exempt_logged = set()  # 豁免日志去重(pid), 上限裁剪
+
+_DRV_NEVER_KILL_NAMES = {
+    'system', 'idle', 'smss.exe', 'csrss.exe', 'wininit.exe', 'winlogon.exe',
+    'services.exe', 'lsass.exe', 'svchost.exe', 'explorer.exe', 'runtimebroker.exe',
+    'sandboxierpcss.exe', 'sandboxiedcomlaunch.exe', 'sandman.exe', 'sbiesvc.exe',
+    'sbiectrl.exe', 'start.exe',
+    'sevenendpointsecurity.exe', 'sevenendpoint.exe', 'sevenagent.exe',
+    'sevendriveragent.exe', 'sevensandbox.exe', 'sevenengine.exe',
+    'pythons.exe'}
+
+
+def _drv_own_names():
+    """自家进程名(豁免自己和 Infrasonic): 主程序/Agent/引擎/驱动Worker。"""
+    names = set(_DRV_NEVER_KILL_NAMES)
+    try:
+        names.add(os.path.basename(sys.executable or '').lower())
+        names.add(os.path.basename(sys.argv[0] or '').lower())
+    except Exception:
+        pass
+    return names
+
+
+def _drv_exempt_path(path):
+    """自家产品/Infrasonic/引擎目录 + Sandboxie 基础设施 -> 驱动事件不计阻断、不终止。"""
+    try:
+        if not path:
+            return False
+        return (_in_infrasonic_dir(path) or _in_engine_dir(path)
+                or _is_sandboxie_critical(path)
+                or _is_self_product('', path))
+    except Exception:
+        return False
+
+
+def _drv_norm_log(evt):
+    """驱动事件 -> Endpointlog 文件行(UI 主日志的统一格式由 worker stdout reader 负责,
+    这里只写文件, 避免 reader/client 双路径重复打印)。"""
+    try:
+        _endpoint_log('DRIVER pid={} {} {} {} {} obj={}'.format(
+            evt.get('pid'), evt.get('action', '?'), evt.get('rule_id', '-'),
+            evt.get('process_name', '?'),
+            evt.get('rule_class') or evt.get('behavior_name') or '-',
+            (evt.get('object_path') or '-')))
+    except Exception:
+        pass
+
+
+def _drv_kill_offender(pid, name, path):
+    """block 累计达阈值: 终止同进程名全部实例 + 该 PID 的全部子代链。
+    豁免: 自家/Infrasonic/引擎/Sandboxie 基础设施/系统关键进程/沙箱 PID。"""
+    try:
+        nm = (name or '').lower()
+        if nm in _g_drv_kill_done:
+            return
+        _g_drv_kill_done.add(nm)
+        if len(_g_drv_kill_done) > 128:
+            _g_drv_kill_done.clear()
+        _log('[驱动] 阻断{}次达阈值 -> 终止同名进程+全部子代: {} (pid={})'.format(
+            DRV_BLOCK_KILL_THRESHOLD, name, pid))
+        rm = getattr(g_window, '_realtime_monitor', None) if g_window else None
+        # 1) 全部子代链(含发起者)
+        if rm:
+            try:
+                rm._terminate_chain(int(pid), name or 'unknown', path or '', full=True)
+            except Exception:
+                pass
+        # 2) 同名其他实例(枚举全进程)
+        try:
+            k32 = ctypes.windll.kernel32
+            TH32CS_SNAPPROCESS = 0x00000002
+
+            class PE(ctypes.Structure):
+                _fields_ = [('dwSize', ctypes.c_ulong), ('cntUsage', ctypes.c_ulong),
+                            ('th32ProcessID', ctypes.c_ulong),
+                            ('th32DefaultHeapID', ctypes.POINTER(ctypes.c_ulong)),
+                            ('th32ModuleID', ctypes.c_ulong), ('cntThreads', ctypes.c_ulong),
+                            ('th32ParentProcessID', ctypes.c_ulong),
+                            ('pcPriClassBase', ctypes.c_long), ('dwFlags', ctypes.c_ulong),
+                            ('szExeFile', ctypes.c_wchar * 260)]
+            snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+            pe = PE(); pe.dwSize = ctypes.sizeof(PE)
+            own = os.getpid()
+            if k32.Process32FirstW(snap, ctypes.byref(pe)):
+                while True:
+                    p = int(pe.th32ProcessID)
+                    pn = (pe.szExeFile or '').lower()
+                    if (p not in (0, own, int(pid or 0)) and pn == nm
+                            and pn not in _drv_own_names()
+                            and not self_pid_trusted(p)):
+                        rm2 = getattr(g_window, '_realtime_monitor', None) if g_window else None
+                        if rm2:
+                            try:
+                                rm2._terminate_process(p)
+                            except Exception:
+                                pass
+                    if not k32.Process32NextW(snap, ctypes.byref(pe)):
+                        break
+            k32.CloseHandle(snap)
+        except Exception:
+            pass
+        _record_interception('内核驱动阻断升级', name or 'unknown', path or '',
+                             threat_type='DriverBlockThreshold', confidence=100,
+                             engine='BehaviorDriver', action='terminated',
+                             extra='驱动阻断{}次: 终止同名+全部子代'.format(DRV_BLOCK_KILL_THRESHOLD))
+        _notify('Threat Alert', 'Threat Alert {}'.format(name or 'Unknown.exe'))
+    except Exception as e:
+        _log('[驱动] 阻断升级处理异常: {}'.format(e))
+
+
+def self_pid_trusted(pid):
+    """信任 PID: 主程序自身/Agent worker 子进程树由 --trust 登记, 驱动侧已豁免。"""
+    try:
+        return int(pid) == os.getpid()
+    except Exception:
+        return False
+
+
+def _drv_consume_event(evt):
+    """单事件消费: 每条事件都 recv计数 + 统一格式日志 + UI统一事件流(_record_agent_event);
+    豁免(自家/Infrasonic/引擎/Sandboxie)只跳过阻断计数与升级终止, 不吞日志/计数/UI推送。"""
+    global _g_drv_status
+    try:
+        pid = int(evt.get('pid', 0) or 0)
+        name = str(evt.get('process_name', '') or '')
+        path = str(evt.get('process_path', '') or '')
+        action = str(evt.get('action', 'log') or 'log')
+        is_block = action in ('block', 'strip')
+        with _g_drv_lock:
+            _g_drv_status['recv'] += 1
+        _drv_norm_log(evt)
+        _record_agent_event('Kernel-' + str(evt.get('behavior', evt.get('category', 'event'))),
+                            'rule {} {} · {} · obj {}'.format(
+                                evt.get('rule_id', '-'),
+                                evt.get('rule_class') or evt.get('behavior_name') or '-',
+                                action,
+                                (evt.get('object_path') or '-')),
+                            pid=pid, score=int(evt.get('score', 0) or 0),
+                            blocked=is_block, module=name or path,
+                            source='driver',
+                            action='blocked' if is_block else 'reported')
+        # 豁免: 自家/Infrasonic/引擎/Sandboxie 基础设施 (自己不杀自己)
+        if _drv_exempt_path(path) or (name or '').lower() in _drv_own_names() \
+                or self_pid_trusted(pid) or (g_window and getattr(g_window, '_realtime_monitor', None)
+                                             and g_window._realtime_monitor
+                                             and g_window._realtime_monitor._is_sandbox_pid(pid)):
+            return
+        with _g_drv_lock:
+            _g_drv_status['events'] += 1
+            if is_block:
+                _g_drv_status['blocks'] += 1
+        if not is_block:
+            return
+        # block 计数: 按 PID 与按进程名双轨, 任一达 4 次即升级终止
+        by_pid = _g_drv_block_by_pid.setdefault(pid, [0, name, path])
+        by_pid[0] += 1
+        nl = name.lower()
+        _g_drv_block_by_name[nl] = _g_drv_block_by_name.get(nl, 0) + 1
+        hit = None
+        if by_pid[0] >= DRV_BLOCK_KILL_THRESHOLD:
+            hit = ('pid', pid, name, path)
+        elif _g_drv_block_by_name[nl] >= DRV_BLOCK_KILL_THRESHOLD:
+            hit = ('name', pid, name, path)
+        if hit:
+            _drv_kill_offender(pid, name, path)
+    except Exception as e:
+        _log('[驱动] 事件消费异常: {}'.format(e))
+
+
+def _behavior_driver_client():
+    """TCP 客户端: 连 127.0.0.1:47652 读 JSONL, 断线 5s 重连。
+    连接建立/断开均写日志; 断开同时弹通知(终止也要通知); 收到的每条事件计入 recv。"""
+    import socket as _socket
+    while True:
+        try:
+            with _socket.create_connection(('127.0.0.1', DRV_AGENT_PORT), timeout=3) as sock:
+                sock.settimeout(1.0)
+                with _g_drv_lock:
+                    _g_drv_status['connected'] = True
+                _log('[驱动] 已连接 BehaviorDriver Agent 127.0.0.1:{}'.format(DRV_AGENT_PORT))
+                _endpoint_log('DRVCONN connected host=127.0.0.1 port={}'.format(DRV_AGENT_PORT))
+                buf = b''
+                while True:
+                    try:
+                        chunk = sock.recv(65536)
+                    except _socket.timeout:
+                        continue
+                    if not chunk:
+                        break
+                    buf += chunk
+                    while b'\n' in buf:
+                        line, buf = buf.split(b'\n', 1)
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            evt = json.loads(line.decode('utf-8', 'ignore'))
+                        except Exception:
+                            continue
+                        if evt.get('type', 'event') == 'event':
+                            with _g_drv_lock:
+                                _g_drv_status['recv'] += 1
+                            _drv_consume_event(evt)
+                with _g_drv_lock:
+                    _g_drv_status['connected'] = False
+                _log('[驱动] Agent 连接断开(worker终止或套接字关闭), 5s 后重连')
+                _endpoint_log('DRVCONN disconnected reconnect=5s')
+                # 终止也要通知: 连接终止立即告知用户
+                _notify('Driver Monitor', 'BehaviorDriver 事件连接断开, 5s后自动重连')
+        except Exception as e:
+            with _g_drv_lock:
+                _g_drv_status['connected'] = False
+            _log('[驱动] 连接失败(127.0.0.1:{} 未就绪或被占用): {}, 5s 后重试'.format(
+                DRV_AGENT_PORT, e))
+        time.sleep(5)
+
+
+def _drv_format_line(evt):
+    """驱动事件 -> 统一 [驱动] INFO 单行格式(JSON转统一格式的唯一出口)。"""
+    try:
+        return '[驱动] pid={} {} {} {} {} obj={} detail={}'.format(
+            evt.get('pid'), evt.get('process_name', '?'),
+            evt.get('action', '?'), evt.get('rule_id', '-'),
+            evt.get('rule_class') or evt.get('behavior_name') or evt.get('behavior', ''),
+            (evt.get('object_path') or '-'),
+            (evt.get('detail') or evt.get('process_path') or '-'))
+    except Exception:
+        return '[驱动] (unformattable driver event)'
+
+
+def _behavior_driver_agent_reader(pipe):
+    """Agent worker stdout -> 主日志。JSON 事件行解析后转统一 [驱动] 格式打印
+    (不是藏掉: 即使 TCP 客户端没消费, UI 日志也保证每条事件一行);
+    非JSON状态行([TCP]/[OK]/stats/[FAIL])原样带[驱动Agent]前缀。"""
+    try:
+        for raw in iter(pipe.readline, b''):
+            try:
+                line = raw.decode('utf-8', 'ignore').rstrip()
+            except Exception:
+                continue
+            if not line:
+                continue
+            stripped = line.lstrip()
+            if stripped.startswith('{"type":'):
+                try:
+                    evt = json.loads(stripped)
+                except Exception:
+                    evt = None
+                if isinstance(evt, dict) and evt.get('type', 'event') == 'event':
+                    _log(_drv_format_line(evt)[:600])
+                continue
+            _log('[驱动Agent] {}'.format(line[:400]))
+    except Exception:
+        pass
+
+
+def _behavior_driver_watchdog():
+    """Worker 守护+统计上报: 每30s把 recv/events/blocks/连接/worker状态 写进 Endpointlog
+    (修复'事件数没变化/日志没写'不可观测), worker 进程死亡自动重拉(连通性增强)。"""
+    global _g_drv_agent_proc
+    while True:
+        time.sleep(30)
+        try:
+            with _g_drv_lock:
+                s = dict(_g_drv_status)
+                alive = _g_drv_agent_proc is not None and _g_drv_agent_proc.poll() is None
+            _endpoint_log('DRVSTATS recv={} events={} blocks={} conn={} worker={}'.format(
+                s.get('recv', 0), s.get('events', 0), s.get('blocks', 0),
+                s.get('connected', False), alive))
+            if s.get('installed') and not alive:
+                _log('[驱动] Agent worker 已退出, 守护线程自动重拉')
+                _endpoint_log('DRVSTATS worker respawn')
+                behavior_driver_start(respawn=True)
+        except Exception:
+            pass
+
+
+def _drv_unprotect_leftover_workers():
+    """残留 worker 若带 PPL(前次运行遗留), taskkill 无法打开它终止; 先逐个解除 PPL 再杀。"""
+    try:
+        import ctypes as _ct
+        _k32 = _ct.windll.kernel32
+
+        class _PE(_ct.Structure):
+            _fields_ = [('dwSize', _ct.c_ulong), ('cntUsage', _ct.c_ulong),
+                        ('th32ProcessID', _ct.c_ulong), ('th32DefaultHeapID', _ct.POINTER(_ct.c_ulong)),
+                        ('th32ModuleID', _ct.c_ulong), ('cntThreads', _ct.c_ulong),
+                        ('th32ParentProcessID', _ct.c_ulong), ('pcPriClassBase', _ct.c_long),
+                        ('dwFlags', _ct.c_ulong), ('szExeFile', _ct.c_wchar * 260)]
+        _snap = _k32.CreateToolhelp32Snapshot(0x2, 0)
+        if not _snap or _snap == ctypes.c_void_p(-1).value:
+            return
+        _pe = _PE()
+        _pe.dwSize = _ct.sizeof(_PE)
+        try:
+            if _k32.Process32FirstW(_ct.c_void_p(_snap), _ct.byref(_pe)):
+                while True:
+                    if (_pe.szExeFile or '').lower() == 'sevendriveragent.exe':
+                        _ppl_unprotect_pid(int(_pe.th32ProcessID))
+                    if not _k32.Process32NextW(_ct.c_void_p(_snap), _ct.byref(_pe)):
+                        break
+        finally:
+            _k32.CloseHandle(_ct.c_void_p(_snap))
+    except Exception:
+        pass
+
+
+def behavior_driver_start(respawn=False):
+    """防护启动任务: 拉起 SevenDriverAgent worker(自动装驱动+注册信任PID), 启动事件客户端。
+    respawn=True 由守护线程调用: 只重拉 worker, 不重复启动客户端线程。
+    启动前清场: 残留 worker 会占住驱动设备的单客户端槽位(打开报错误32)与47652端口,
+    还会带着 marked-for-delete 的服务(重建报错误1072), 必须先杀干净再拉起。"""
+    global _g_drv_agent_proc, _g_drv_client_thread_started
+    try:
+        if not os.path.isfile(DRV_AGENT_EXE) or not os.path.isfile(DRV_SYS_PATH):
+            _log('[驱动] BehaviorDriver 组件缺失 ({}), 内核驱动防护未启用'.format(BEHAVIOR_DRIVER_DIR))
+            return
+        # --- 清场: 杀掉所有残留 worker(自家组件, 安全) ---
+        _drv_unprotect_leftover_workers()
+        try:
+            subprocess.run(['taskkill', '/f', '/im', 'SevenDriverAgent.exe'],
+                           capture_output=True, timeout=6, creationflags=0x08000000)
+        except Exception:
+            pass
+        # --- 清场: 停掉并删除残留服务(含 marked-for-delete), 让 worker auto-load 重建 ---
+        try:
+            subprocess.run(['sc.exe', 'stop', 'SevenEDRDriver'],
+                           capture_output=True, timeout=6, creationflags=0x08000000)
+            subprocess.run(['sc.exe', 'delete', 'SevenEDRDriver'],
+                           capture_output=True, timeout=6, creationflags=0x08000000)
+            time.sleep(1)
+        except Exception:
+            pass
+        with _g_drv_lock:
+            _g_drv_status['installed'] = True
+        args = [DRV_AGENT_EXE, 'worker', '--driver', DRV_SYS_PATH,
+                '--trust', str(os.getpid()), '--port', str(DRV_AGENT_PORT)]
+        creation = 0x08000000  # CREATE_NO_WINDOW
+        _g_drv_agent_proc = subprocess.Popen(args, cwd=BEHAVIOR_DRIVER_DIR,
+                                             stdout=subprocess.PIPE,
+                                             stderr=subprocess.STDOUT,
+                                             creationflags=creation)
+        with _g_drv_lock:
+            _g_drv_status['worker'] = True
+        _log('[驱动] BehaviorDriver worker 已启动 pid={} (自动装驱动+信任主程序PID树)'.format(
+            _g_drv_agent_proc.pid))
+        # worker 是内核驱动的事件消费端, 同样纳入 PPL-Antimalware 保护(防止被第三方终止断流)
+        try:
+            if _ppl_protect_pid(_g_drv_agent_proc.pid):
+                _log('[驱动] worker 已加 PPL-Antimalware (pid={})'.format(_g_drv_agent_proc.pid))
+        except Exception:
+            pass
+        threading.Thread(target=_behavior_driver_agent_reader,
+                         args=(_g_drv_agent_proc.stdout,), daemon=True).start()
+        if not respawn and not _g_drv_client_thread_started:
+            _g_drv_client_thread_started = True
+            threading.Thread(target=_behavior_driver_client, daemon=True).start()
+        if not respawn and not getattr(behavior_driver_start, '_watchdog_started', False):
+            behavior_driver_start._watchdog_started = True
+            threading.Thread(target=_behavior_driver_watchdog, daemon=True).start()
+    except Exception as e:
+        _log('[驱动] 启动失败: {}'.format(e))
+
+
+def behavior_driver_stop():
+    """退出清理: 杀全部 Agent worker + unload 驱动 + 删除服务(下次启动干净重建)。"""
+    global _g_drv_agent_proc
+    try:
+        if _g_drv_agent_proc and _g_drv_agent_proc.poll() is None:
+            _g_drv_agent_proc.kill()
+        import subprocess as _sp
+        _si = _sp.STARTUPINFO()
+        _si.dwFlags |= _sp.STARTF_USESHOWWINDOW
+        _sp.run([DRV_AGENT_EXE, 'unload'], cwd=BEHAVIOR_DRIVER_DIR, capture_output=True,
+                timeout=6, startupinfo=_si, creationflags=_sp.CREATE_NO_WINDOW)
+        # 清场: 残留 worker 占设备单客户端槽(下次启动报32), 残留服务致重建报1072;
+        # 带 PPL 的残留 worker 需先解除保护, 否则 taskkill 打不开它
+        _drv_unprotect_leftover_workers()
+        _sp.run(['taskkill', '/f', '/im', 'SevenDriverAgent.exe'], capture_output=True,
+                timeout=6, startupinfo=_si, creationflags=_sp.CREATE_NO_WINDOW)
+        _sp.run(['sc.exe', 'stop', 'SevenEDRDriver'], capture_output=True,
+                timeout=6, startupinfo=_si, creationflags=_sp.CREATE_NO_WINDOW)
+        _sp.run(['sc.exe', 'delete', 'SevenEDRDriver'], capture_output=True,
+                timeout=6, startupinfo=_si, creationflags=_sp.CREATE_NO_WINDOW)
+        _log('[驱动] BehaviorDriver 已卸载 (worker停止+驱动unload+服务清理)')
+    except Exception as e:
+        _log('[驱动] 卸载异常: {}'.format(e))
+
+
 def _cleanup_on_exit():
     try:
         _stop_seven_agent()
     except Exception as e:
         _log('[SevenAgent] shutdown exception: {}'.format(e))
+    try:
+        behavior_driver_stop()   # BehaviorDriver: 杀worker+unload驱动 (退出自动卸载)
+    except Exception as e:
+        _log('[驱动] shutdown exception: {}'.format(e))
     try:
         with open(QUIT_SIGNAL, 'w') as f:
             f.write("quit")
@@ -14819,6 +15625,9 @@ def main():
         QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     except Exception:
         pass
+    # 日志控件的 Fixedsys 是点阵字体, DirectWrite 建字体面必然失败并自动回退;
+    # 该 qt.qpa.fonts 警告纯属噪音, 关掉这一类别的日志输出
+    os.environ.setdefault('QT_LOGGING_RULES', 'qt.qpa.fonts.*=false')
     app = QApplication(sys.argv)
     app.setApplicationName("SevenEndPointSecurity")
     app.setWindowIcon(app_icon())
