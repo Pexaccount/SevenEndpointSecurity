@@ -117,6 +117,7 @@ VOID SevenMarkProcessExit(HANDLE ProcessId);
 BOOLEAN SevenIsTrustedProcess(HANDLE ProcessId);
 BOOLEAN SevenIsCriticalSystemProcess(HANDLE ProcessId);
 BOOLEAN SevenIsWindowsServicingProcess(HANDLE ProcessId);
+BOOLEAN SevenIsSevenOwnProcess(HANDLE ProcessId);
 VOID SevenGetProcessInfo(
     HANDLE ProcessId,
     PWSTR Name,
@@ -128,9 +129,11 @@ BOOLEAN SevenRegisterTrustChain(const SEVEN_EDR_REGISTER_REQUEST* Request);
 
 BOOLEAN SevenPathContains(PCWSTR Text, PCWSTR Needle);
 BOOLEAN SevenPathEndsWith(PCWSTR Text, PCWSTR Suffix);
+BOOLEAN SevenPathStartsWith(PCWSTR Text, PCWSTR Prefix);
 BOOLEAN SevenPathEquals(PCWSTR Left, PCWSTR Right);
 BOOLEAN SevenIsUserWritablePath(PCWSTR Path);
 BOOLEAN SevenIsWindowsPath(PCWSTR Path);
+BOOLEAN SevenIsSystemEfiPath(PCWSTR Path, BOOLEAN MicrosoftBoot);
 ULONG SevenHashText(PCWSTR Text);
 VOID SevenCopyUnicodeToWide(PWSTR Destination, SIZE_T DestinationChars, PCUNICODE_STRING Source);
 VOID SevenCopyString(PWSTR Destination, SIZE_T DestinationChars, PCWSTR Source);

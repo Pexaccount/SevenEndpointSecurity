@@ -106,6 +106,21 @@ BOOLEAN SevenPathEndsWith(PCWSTR Text, PCWSTR Suffix)
     return TRUE;
 }
 
+BOOLEAN SevenPathStartsWith(PCWSTR Text, PCWSTR Prefix)
+{
+    SIZE_T i = 0;
+    if (Text == NULL || Prefix == NULL) {
+        return FALSE;
+    }
+    while (Prefix[i] != UNICODE_NULL) {
+        if (Text[i] == UNICODE_NULL || SevenUpper(Text[i]) != SevenUpper(Prefix[i])) {
+            return FALSE;
+        }
+        i++;
+    }
+    return TRUE;
+}
+
 BOOLEAN SevenPathEquals(PCWSTR Left, PCWSTR Right)
 {
     SIZE_T i = 0;
@@ -135,15 +150,55 @@ BOOLEAN SevenIsUserWritablePath(PCWSTR Path)
            SevenPathContains(Path, L"\\RECYCLE.BIN\\");
 }
 
-BOOLEAN SevenIsWindowsPath(PCWSTR Path)
+/*
+ * Match a path whose first component after the volume device is Relative,
+ * e.g. "\Device\HarddiskVolume3" + "\Windows\System32\".
+ * A bare "contains \Windows\System32" also hits
+ * C:\Users\foo\Windows\System32\lsass.exe, which would let a user process
+ * impersonate a system image, so anchor the match at the volume root.
+ */
+static BOOLEAN SevenIsVolumeRelativePath(PCWSTR Path, PCWSTR Relative)
 {
-    if (Path == NULL) {
+    static const WCHAR volumePrefix[] = L"\\DEVICE\\HARDDISKVOLUME";
+    SIZE_T index = RTL_NUMBER_OF(volumePrefix) - 1;
+
+    if (Path == NULL || !SevenPathStartsWith(Path, volumePrefix)) {
         return FALSE;
     }
-    return SevenPathContains(Path, L"\\WINDOWS\\SYSTEM32\\") ||
-           SevenPathContains(Path, L"\\WINDOWS\\SYSWOW64\\") ||
-           SevenPathContains(Path, L"\\WINDOWS\\WINSXS\\") ||
-           SevenPathContains(Path, L"\\WINDOWS\\SERVICING\\");
+    if (Path[index] < L'0' || Path[index] > L'9') {
+        return FALSE;
+    }
+    while (Path[index] >= L'0' && Path[index] <= L'9') {
+        index++;
+    }
+    if (Path[index] != L'\\') {
+        return FALSE;
+    }
+    return SevenPathStartsWith(Path + index, Relative);
+}
+
+BOOLEAN SevenIsWindowsPath(PCWSTR Path)
+{
+    return SevenIsVolumeRelativePath(Path, L"\\WINDOWS\\SYSTEM32\\") ||
+           SevenIsVolumeRelativePath(Path, L"\\WINDOWS\\SYSWOW64\\") ||
+           SevenIsVolumeRelativePath(Path, L"\\WINDOWS\\WINSXS\\") ||
+           SevenIsVolumeRelativePath(Path, L"\\WINDOWS\\SERVICING\\");
+}
+
+/*
+ * EFI system partition paths always look like
+ *   \Device\HarddiskVolume<N>\EFI\Boot\...              (fallback loader)
+ *   \Device\HarddiskVolume<N>\EFI\Microsoft\Boot\...    (Windows boot manager)
+ * A plain "contains \EFI\BOOT\" match also hits user files such as
+ * C:\Users\foo\efi\boot\test.txt, so require the EFI directory to sit directly
+ * at the root of a volume device path.
+ */
+BOOLEAN SevenIsSystemEfiPath(PCWSTR Path, BOOLEAN MicrosoftBoot)
+{
+    if (MicrosoftBoot) {
+        return SevenIsVolumeRelativePath(Path, L"\\EFI\\MICROSOFT\\BOOT\\");
+    }
+    return SevenIsVolumeRelativePath(Path, L"\\EFI\\BOOT\\");
 }
 
 ULONG SevenHashText(PCWSTR Text)
@@ -183,6 +238,61 @@ static VOID SevenBaseName(PCWSTR Path, PWSTR Name, SIZE_T NameChars)
         }
     }
     SevenCopyString(Name, NameChars, Path + start);
+}
+
+/*
+ * SYSTEM_PROCESS_INFORMATION.ImageName and PsGetProcessImageFileName only
+ * return the base name (svchost.exe). Resolve the real image path through the
+ * process object so path-based exemptions keep working for processes that were
+ * already running when the driver loaded.
+ */
+static BOOLEAN SevenResolveProcessImagePath(HANDLE ProcessId, PWSTR Path, SIZE_T PathChars)
+{
+    PEPROCESS process = NULL;
+    PUNICODE_STRING imageName = NULL;
+    NTSTATUS status;
+
+    if (ProcessId == NULL || Path == NULL || PathChars == 0) {
+        return FALSE;
+    }
+    Path[0] = UNICODE_NULL;
+    if (!NT_SUCCESS(PsLookupProcessByProcessId(ProcessId, &process)) || process == NULL) {
+        return FALSE;
+    }
+    status = SeLocateProcessImageName(process, &imageName);
+    ObDereferenceObject(process);
+    if (!NT_SUCCESS(status) || imageName == NULL || imageName->Buffer == NULL) {
+        if (imageName != NULL) {
+            ExFreePool(imageName);
+        }
+        return FALSE;
+    }
+    SevenCopyUnicodeToWide(Path, PathChars, imageName);
+    /*
+     * SeLocateProcessImageName allocates ONE pool block that holds both the
+     * UNICODE_STRING header and its Buffer. Freeing Buffer separately frees
+     * an interior pointer and corrupts the pool (bugcheck 0x13A). One release
+     * only, as documented.
+     */
+    ExFreePool(imageName);
+    return Path[0] != UNICODE_NULL;
+}
+
+static VOID SevenEnsureProcessPath(HANDLE ProcessId, PWSTR Path, SIZE_T PathChars)
+{
+    WCHAR resolved[SEVEN_EDR_MAX_PROCESS_PATH];
+    if (ProcessId == NULL || Path == NULL || PathChars == 0 ||
+        KeGetCurrentIrql() != PASSIVE_LEVEL) {
+        return;
+    }
+    /* A path without a separator is a bare image name, not a real path. */
+    if (Path[0] != UNICODE_NULL && SevenPathContains(Path, L"\\")) {
+        return;
+    }
+    resolved[0] = UNICODE_NULL;
+    if (SevenResolveProcessImagePath(ProcessId, resolved, RTL_NUMBER_OF(resolved))) {
+        SevenCopyString(Path, PathChars, resolved);
+    }
 }
 
 VOID SevenTrackProcess(
@@ -315,7 +425,15 @@ VOID SevenGetProcessInfo(
     }
     KeReleaseSpinLock(&g_SevenProcessLock, irql);
 
-    if (!found && Name != NULL && NameChars > 0 && ProcessId != NULL) {
+    /*
+     * The PsLookupProcessByProcessId fallback requires IRQL <= APC_LEVEL.
+     * Load-image and object callbacks can run at DISPATCH_LEVEL; falling
+     * back there bugchecks 0xA inside ntoskrnl (the crash the machine hit
+     * after loading). Leave the name empty instead -- the event is telemetry,
+     * a missing process name must never cost a blue screen.
+     */
+    if (!found && Name != NULL && NameChars > 0 && ProcessId != NULL &&
+        KeGetCurrentIrql() <= APC_LEVEL) {
         PEPROCESS process = NULL;
         if (NT_SUCCESS(PsLookupProcessByProcessId(ProcessId, &process))) {
             PUCHAR imageName = PsGetProcessImageFileName(process);
@@ -338,16 +456,22 @@ BOOLEAN SevenIsCriticalSystemProcess(HANDLE ProcessId)
         return TRUE;
     }
     SevenGetProcessInfo(ProcessId, name, RTL_NUMBER_OF(name), path, RTL_NUMBER_OF(path), NULL);
-    if (!SevenIsWindowsPath(path)) {
+    if (!SevenPathEquals(name, L"CSRSS.EXE") &&
+        !SevenPathEquals(name, L"SMSS.EXE") &&
+        !SevenPathEquals(name, L"WININIT.EXE") &&
+        !SevenPathEquals(name, L"SERVICES.EXE") &&
+        !SevenPathEquals(name, L"LSASS.EXE") &&
+        !SevenPathEquals(name, L"LSAISO.EXE") &&
+        !SevenPathEquals(name, L"WINLOGON.EXE")) {
         return FALSE;
     }
-    return SevenPathEquals(name, L"CSRSS.EXE") ||
-           SevenPathEquals(name, L"SMSS.EXE") ||
-           SevenPathEquals(name, L"WININIT.EXE") ||
-           SevenPathEquals(name, L"SERVICES.EXE") ||
-           SevenPathEquals(name, L"LSASS.EXE") ||
-           SevenPathEquals(name, L"LSAISO.EXE") ||
-           SevenPathEquals(name, L"WINLOGON.EXE");
+    /*
+     * Only pay for a path lookup when the image name actually belongs to the
+     * critical set. A bare name (seeded process with an unresolved path) is
+     * never trusted by itself; the path must confirm it is the system image.
+     */
+    SevenEnsureProcessPath(ProcessId, path, RTL_NUMBER_OF(path));
+    return SevenIsWindowsPath(path);
 }
 
 BOOLEAN SevenIsWindowsServicingProcess(HANDLE ProcessId)
@@ -355,13 +479,33 @@ BOOLEAN SevenIsWindowsServicingProcess(HANDLE ProcessId)
     WCHAR name[SEVEN_EDR_MAX_PROCESS_NAME];
     WCHAR path[SEVEN_EDR_MAX_PROCESS_PATH];
     SevenGetProcessInfo(ProcessId, name, RTL_NUMBER_OF(name), path, RTL_NUMBER_OF(path), NULL);
-    if (!SevenIsWindowsPath(path)) {
+    if (!SevenPathEquals(name, L"TRUSTEDINSTALLER.EXE") &&
+        !SevenPathEquals(name, L"TIWORKER.EXE") &&
+        !SevenPathEquals(name, L"SVCHOST.EXE") &&
+        !SevenPathEquals(name, L"BCDBOOT.EXE")) {
         return FALSE;
     }
-    return SevenPathEquals(name, L"TRUSTEDINSTALLER.EXE") ||
-           SevenPathEquals(name, L"TIWORKER.EXE") ||
-           SevenPathEquals(name, L"SVCHOST.EXE") ||
-           SevenPathEquals(name, L"BCDBOOT.EXE");
+    SevenEnsureProcessPath(ProcessId, path, RTL_NUMBER_OF(path));
+    return SevenIsWindowsPath(path);
+}
+
+/*
+ * Exempt the EDR's own install tree (//SevenEndpointSecurity/) from the HIPS
+ * rules. The agent is normally in the trusted PID table, but that only covers
+ * the agent process itself: its helper binaries, working copies and the
+ * service path must not be blocked by our own rules before REGISTER arrives.
+ */
+BOOLEAN SevenIsSevenOwnProcess(HANDLE ProcessId)
+{
+    WCHAR name[SEVEN_EDR_MAX_PROCESS_NAME];
+    WCHAR path[SEVEN_EDR_MAX_PROCESS_PATH];
+    if (ProcessId == NULL) {
+        return FALSE;
+    }
+    SevenGetProcessInfo(ProcessId, name, RTL_NUMBER_OF(name), path, RTL_NUMBER_OF(path), NULL);
+    return SevenPathContains(name, L"SEVENDRIVERAGENT") ||
+           SevenPathContains(name, L"SEVENENDPOINTSECURITY") ||
+           SevenPathContains(path, L"\\SEVENENDPOINTSECURITY\\");
 }
 
 BOOLEAN SevenRegisterTrustChain(const SEVEN_EDR_REGISTER_REQUEST* Request)
@@ -384,7 +528,12 @@ BOOLEAN SevenRegisterTrustChain(const SEVEN_EDR_REGISTER_REQUEST* Request)
                               NULL, NULL, NULL, TRUE);
         }
     }
-    g_SevenClientProcessId = UlongToHandle(Request->AgentProcessId);
+    /*
+     * Do not touch g_SevenClientProcessId here. It belongs to the process that
+     * opened the control device (IRP_MJ_CREATE); overwriting it with the
+     * AgentProcessId field lets CLOSE miss the real opener and leaves
+     * g_SevenClientActive stuck at 1 forever.
+     */
     return TRUE;
 }
 
@@ -435,9 +584,24 @@ static VOID SevenSeedProcesses(VOID)
     }
     item = (PSEVEN_SYSTEM_PROCESS_INFORMATION)buffer;
     while (item != NULL && guard++ < 100000) {
-        if (item->UniqueProcessId != NULL) {
+        /* PID 4 is already tracked as the trusted System process. */
+        if (item->UniqueProcessId != NULL && HandleToUlong(item->UniqueProcessId) != 4) {
+            WCHAR imagePath[SEVEN_EDR_MAX_PROCESS_PATH];
+            UNICODE_STRING imagePathString;
+            PCUNICODE_STRING imagePathArgument = &item->ImageName;
+
+            /*
+             * ImageName here is only a base name. Persist the resolved image
+             * path so SevenIsWindowsPath/SevenIsCriticalSystemProcess can do
+             * real path matching for pre-existing system processes.
+             */
+            if (SevenResolveProcessImagePath(item->UniqueProcessId,
+                                             imagePath, RTL_NUMBER_OF(imagePath))) {
+                RtlInitUnicodeString(&imagePathString, imagePath);
+                imagePathArgument = &imagePathString;
+            }
             SevenTrackProcess(item->UniqueProcessId, item->InheritedFromUniqueProcessId,
-                              &item->ImageName, NULL, &item->CreateTime, FALSE);
+                              imagePathArgument, NULL, &item->CreateTime, FALSE);
         }
         if (item->NextEntryOffset == 0) {
             break;

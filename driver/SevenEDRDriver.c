@@ -11,6 +11,7 @@ EX_RUNDOWN_REF g_SevenRundown;
 volatile LONG g_SevenAccepting = 0;
 volatile LONG g_SevenClientActive = 0;
 HANDLE g_SevenClientProcessId = NULL;
+static PFILE_OBJECT g_SevenClientFileObject = NULL;
 volatile LONG64 g_SevenTotalEvents = 0;
 volatile LONG64 g_SevenDroppedEvents = 0;
 volatile LONG64 g_SevenBlockedOperations = 0;
@@ -42,13 +43,20 @@ static PIRP SevenCsqPeekNextIrp(PIO_CSQ Csq, PIRP Irp, PVOID PeekContext)
     } else {
         entry = Irp->Tail.Overlay.ListEntry.Flink;
     }
-    if (entry == &g_SevenIrpList) {
-        return NULL;
+    /*
+     * IoCsqRemoveNextIrp passes PeekContext straight through and expects
+     * PeekNextIrp to return the first IRP that MATCHES the context, not only
+     * the head entry that happens to equal it. Walk the list until a match is
+     * found; NULL means "any IRP".
+     */
+    while (entry != &g_SevenIrpList) {
+        PIRP candidate = CONTAINING_RECORD(entry, IRP, Tail.Overlay.ListEntry);
+        if (PeekContext == NULL || candidate == (PIRP)PeekContext) {
+            return candidate;
+        }
+        entry = entry->Flink;
     }
-    if (PeekContext != NULL && entry != (PLIST_ENTRY)PeekContext) {
-        return NULL;
-    }
-    return CONTAINING_RECORD(entry, IRP, Tail.Overlay.ListEntry);
+    return NULL;
 }
 
 static VOID SevenCsqAcquireLock(PIO_CSQ Csq, PKIRQL Irql)
@@ -130,11 +138,16 @@ static VOID SevenCompleteEventIrp(PIRP Irp)
     PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
 
     context = SevenDetachPendingContext(Irp);
-    if (!SevenDequeueEvent(&event)) {
-        Irp->IoStatus.Status = STATUS_NO_MORE_ENTRIES;
-        Irp->IoStatus.Information = 0;
-    } else if (stack->Parameters.DeviceIoControl.OutputBufferLength < sizeof(SEVEN_EDR_EVENT)) {
+    /*
+     * Validate the output buffer BEFORE dequeuing. The dispatch entry point
+     * already checks the size, but dequeue-then-fail would silently discard an
+     * event if this helper is ever called from another path.
+     */
+    if (stack->Parameters.DeviceIoControl.OutputBufferLength < sizeof(SEVEN_EDR_EVENT)) {
         Irp->IoStatus.Status = STATUS_BUFFER_TOO_SMALL;
+        Irp->IoStatus.Information = 0;
+    } else if (!SevenDequeueEvent(&event)) {
+        Irp->IoStatus.Status = STATUS_NO_MORE_ENTRIES;
         Irp->IoStatus.Information = 0;
     } else {
         RtlCopyMemory(Irp->AssociatedIrp.SystemBuffer, &event, sizeof(SEVEN_EDR_EVENT));
@@ -304,15 +317,32 @@ static NTSTATUS SevenCreateClose(PDEVICE_OBJECT DeviceObject, PIRP Irp)
     PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
     UNREFERENCED_PARAMETER(DeviceObject);
     if (stack->MajorFunction == IRP_MJ_CREATE) {
+        if (InterlockedCompareExchange(&g_SevenAccepting, 0, 0) == 0) {
+            return SevenCompleteIrp(Irp, STATUS_DELETE_PENDING, 0);
+        }
         if (InterlockedCompareExchange(&g_SevenClientActive, 1, 0) != 0) {
             return SevenCompleteIrp(Irp, STATUS_SHARING_VIOLATION, 0);
         }
-        g_SevenClientProcessId = PsGetCurrentProcessId();
+        InterlockedExchangePointer((PVOID volatile*)&g_SevenClientFileObject,
+                                   (PVOID)stack->FileObject);
+        InterlockedExchangePointer((PVOID volatile*)&g_SevenClientProcessId,
+                                   (PVOID)PsGetCurrentProcessId());
     } else {
-        if (g_SevenClientProcessId == PsGetCurrentProcessId()) {
+        /*
+         * Gate the release on the file object, not on the current process:
+         * CLEANUP/CLOSE can run in a different process context (termination,
+         * duplicated handles), and a failed CREATE can also produce cleanup
+         * for its own file object. Only the one file object that passed CREATE
+         * owns the active flag. Cancelling pending IRPs here is also what lets
+         * CLOSE arrive at all when a GET_EVENT IRP is still outstanding.
+         */
+        PFILE_OBJECT fileObject = stack->FileObject;
+        if (fileObject != NULL &&
+            InterlockedCompareExchangePointer((PVOID volatile*)&g_SevenClientFileObject,
+                                              NULL, (PVOID)fileObject) == (PVOID)fileObject) {
             SevenQueueCancelPending();
-            g_SevenClientProcessId = NULL;
             InterlockedExchange(&g_SevenClientActive, 0);
+            InterlockedExchangePointer((PVOID volatile*)&g_SevenClientProcessId, NULL);
         }
     }
     return SevenCompleteIrp(Irp, STATUS_SUCCESS, 0);
@@ -327,11 +357,27 @@ NTSTATUS SevenQueueDispatch(PDEVICE_OBJECT DeviceObject, PIRP Irp)
     PIRP pending;
     UNREFERENCED_PARAMETER(DeviceObject);
 
+    /*
+     * The rundown reference closes the unload race: SevenDriverUnload clears
+     * g_SevenAccepting, waits for every in-flight dispatch to release, and only
+     * then cancels queued IRPs and deletes the device. Without it a dispatch
+     * that observed "accepting" could insert an IRP after the queue was torn
+     * down, leaving the IRP pending forever.
+     */
+    if (!ExAcquireRundownProtection(&g_SevenRundown)) {
+        return SevenCompleteIrp(Irp, STATUS_DELETE_PENDING, 0);
+    }
+    if (InterlockedCompareExchange(&g_SevenAccepting, 0, 0) == 0) {
+        ExReleaseRundownProtection(&g_SevenRundown);
+        return SevenCompleteIrp(Irp, STATUS_DELETE_PENDING, 0);
+    }
+
     if (code == SEVEN_IOCTL_GET_EVENT) {
         SEVEN_EDR_EVENT event;
         PSEVEN_PENDING_CONTEXT context;
 
         if (stack->Parameters.DeviceIoControl.OutputBufferLength < sizeof(SEVEN_EDR_EVENT)) {
+            ExReleaseRundownProtection(&g_SevenRundown);
             return SevenCompleteIrp(Irp, STATUS_BUFFER_TOO_SMALL, 0);
         }
         /*
@@ -341,6 +387,7 @@ NTSTATUS SevenQueueDispatch(PDEVICE_OBJECT DeviceObject, PIRP Irp)
          */
         if (SevenDequeueEvent(&event)) {
             RtlCopyMemory(Irp->AssociatedIrp.SystemBuffer, &event, sizeof(event));
+            ExReleaseRundownProtection(&g_SevenRundown);
             return SevenCompleteIrp(Irp, STATUS_SUCCESS, sizeof(event));
         }
 
@@ -352,6 +399,7 @@ NTSTATUS SevenQueueDispatch(PDEVICE_OBJECT DeviceObject, PIRP Irp)
         context = (PSEVEN_PENDING_CONTEXT)ExAllocatePool2(
             POOL_FLAG_NON_PAGED, sizeof(SEVEN_PENDING_CONTEXT), SEVEN_POOL_TAG);
         if (context == NULL) {
+            ExReleaseRundownProtection(&g_SevenRundown);
             return SevenCompleteIrp(Irp, STATUS_INSUFFICIENT_RESOURCES, 0);
         }
         RtlZeroMemory(context, sizeof(*context));
@@ -373,6 +421,7 @@ NTSTATUS SevenQueueDispatch(PDEVICE_OBJECT DeviceObject, PIRP Irp)
                 SevenCompleteEventIrp(pending);
             }
         }
+        ExReleaseRundownProtection(&g_SevenRundown);
         return STATUS_PENDING;
     }
 
@@ -402,18 +451,32 @@ NTSTATUS SevenQueueDispatch(PDEVICE_OBJECT DeviceObject, PIRP Irp)
             status = STATUS_SUCCESS;
         }
     }
+    ExReleaseRundownProtection(&g_SevenRundown);
     return SevenCompleteIrp(Irp, status, information);
 }
 
 static VOID SevenDriverUnload(PDRIVER_OBJECT DriverObject)
 {
     UNICODE_STRING dosName;
+
+    /*
+     * Stop producing events, then drain every producer (filter callbacks,
+     * registry/object/process callbacks). Only after that is it safe to tear
+     * the queues down: a dispatch that started before the rundown wait either
+     * completes or has its queued IRP cancelled below, and any dispatch that
+     * starts afterwards observes g_SevenAccepting == 0 and fails fast.
+     */
     InterlockedExchange(&g_SevenAccepting, 0);
     SevenFilterShutdown();
     SevenCallbacksShutdown();
     ExWaitForRundownProtectionRelease(&g_SevenRundown);
+
     SevenQueueShutdown();
     SevenProcessShutdown();
+    InterlockedExchange(&g_SevenClientActive, 0);
+    InterlockedExchangePointer((PVOID volatile*)&g_SevenClientProcessId, NULL);
+    InterlockedExchangePointer((PVOID volatile*)&g_SevenClientFileObject, NULL);
+
     RtlInitUnicodeString(&dosName, SEVEN_EDR_DOS_DEVICE_NAME);
     IoDeleteSymbolicLink(&dosName);
     if (g_SevenDeviceObject != NULL) {
@@ -461,6 +524,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     }
 
     DriverObject->MajorFunction[IRP_MJ_CREATE] = SevenCreateClose;
+    DriverObject->MajorFunction[IRP_MJ_CLEANUP] = SevenCreateClose;
     DriverObject->MajorFunction[IRP_MJ_CLOSE] = SevenCreateClose;
     DriverObject->MajorFunction[IRP_MJ_DEVICE_CONTROL] = SevenQueueDispatch;
     DriverObject->DriverUnload = SevenDriverUnload;

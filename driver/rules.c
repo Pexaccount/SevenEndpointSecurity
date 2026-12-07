@@ -18,8 +18,13 @@ static const SEVEN_COMMAND_RULE g_CommandRules[] = {
     {L"SC DELETE WINDEFEND", NULL, NULL, NULL, SEVEN_ACTION_BLOCK, 100, L"R0005", L"Delete Windows Defender service"},
     {L"SC DELETE MSSECSVC", NULL, NULL, NULL, SEVEN_ACTION_BLOCK, 100, L"R0006", L"Delete Defender Security Center service"},
     {L"FLTMC UNLOAD SEVENEDRDRIVER", NULL, NULL, NULL, SEVEN_ACTION_BLOCK, 100, L"S001", L"Unload Seven EDR filter"},
-    {L"TASKKILL", L"/IM MSMPENG", NULL, L"/PID", SEVEN_ACTION_BLOCK, 100, L"R0010", L"Kill Defender engine"},
-    {L"TASKKILL", L"/IM WINDEFEND", NULL, L"/PID", SEVEN_ACTION_BLOCK, 100, L"R0009", L"Kill Windows Defender process"},
+    /*
+     * /PID is a target selector and is mutually exclusive with /IM, so it can
+     * never act as an exclusion here. Keep the rule keyed on the real signal:
+     * taskkill by Defender image name.
+     */
+    {L"TASKKILL", L"/IM MSMPENG", NULL, NULL, SEVEN_ACTION_BLOCK, 100, L"R0010", L"Kill Defender engine"},
+    {L"TASKKILL", L"/IM WINDEFEND", NULL, NULL, SEVEN_ACTION_BLOCK, 100, L"R0009", L"Kill Windows Defender process"},
     {L"VSSADMIN", L"DELETE SHADOWS", NULL, NULL, SEVEN_ACTION_BLOCK, 100, L"R0036", L"Delete volume shadow copies"},
     {L"VSSADMIN", L"DELETE SHADOW", NULL, NULL, SEVEN_ACTION_BLOCK, 100, L"R0037", L"Delete volume shadow copy"},
     {L"WMIC SHADOWCOPY", L"DELETE", NULL, NULL, SEVEN_ACTION_BLOCK, 100, L"R0039", L"Delete shadow copies through WMI"},
@@ -80,9 +85,15 @@ static const SEVEN_COMMAND_RULE g_CommandRules[] = {
     {L"MSHTA", L"\\APPDATA\\", NULL, NULL, SEVEN_ACTION_LOG, 40, L"R0234", L"Mshta from AppData"}
 };
 
+#define SEVEN_MATCH_CONTAINS 0UL
+#define SEVEN_MATCH_SUFFIX 1UL
+#define SEVEN_MATCH_EXACT 2UL
+#define SEVEN_MATCH_EFI_BOOT 3UL
+#define SEVEN_MATCH_EFI_MICROSOFT_BOOT 4UL
+
 typedef struct _SEVEN_PATH_RULE {
     PCWSTR Pattern;
-    ULONG MatchKind; /* 0 contains, 1 suffix, 2 exact */
+    ULONG MatchKind;
     ULONG Action;
     ULONG Score;
     PCWSTR Id;
@@ -128,22 +139,32 @@ static const SEVEN_PATH_RULE g_RegistryRules[] = {
 };
 
 static const SEVEN_PATH_RULE g_FileBlockRules[] = {
-    {L"\\DRIVERS\\ETC\\HOSTS", 0, SEVEN_ACTION_BLOCK, 100, L"G0019", L"Modify hosts file"},
-    {L"\\SYSTEM32\\CODEINTEGRITY\\", 0, SEVEN_ACTION_BLOCK, 100, L"G0020", L"Modify code integrity policy"},
-    {L"\\SYSWOW64\\CODEINTEGRITY\\", 0, SEVEN_ACTION_BLOCK, 100, L"G0021", L"Modify code integrity policy"},
-    {L"SIPOLICY.P7B", 1, SEVEN_ACTION_BLOCK, 100, L"G0022", L"Modify WDAC policy"},
-    {L"\\CIPOLICIES\\ACTIVE\\", 0, SEVEN_ACTION_BLOCK, 100, L"G0023", L"Modify active CI policies"},
-    {L"\\EFI\\MICROSOFT\\BOOT\\", 0, SEVEN_ACTION_BLOCK, 100, L"G0024", L"Modify EFI Microsoft boot files"},
-    {L"\\EFI\\BOOT\\", 0, SEVEN_ACTION_BLOCK, 100, L"G0025", L"Modify EFI fallback boot files"},
-    {L"\\BOOT\\BCD", 1, SEVEN_ACTION_BLOCK, 100, L"G0026", L"Modify boot configuration database"},
-    {L"\\BOOTMGR", 1, SEVEN_ACTION_BLOCK, 100, L"G0027", L"Modify boot manager"},
-    {L"\\WINLOAD.EFI", 1, SEVEN_ACTION_BLOCK, 100, L"G0028", L"Modify Windows loader"},
-    {L"\\WINLOAD.EXE", 1, SEVEN_ACTION_BLOCK, 100, L"G0029", L"Modify Windows loader"},
-    {L"\\WINRESUME.EFI", 1, SEVEN_ACTION_BLOCK, 100, L"G0030", L"Modify Windows resume loader"},
-    {L"\\BOOTX64.EFI", 1, SEVEN_ACTION_BLOCK, 100, L"G0031", L"Modify EFI boot loader"},
-    {L"\\BOOTMGFW.EFI", 1, SEVEN_ACTION_BLOCK, 100, L"G0032", L"Modify EFI boot manager"},
-    {L"\\NTOSKRNL.EXE", 1, SEVEN_ACTION_BLOCK, 100, L"S003", L"Modify Windows kernel image"},
-    {L"LSASS", 0, SEVEN_ACTION_BLOCK, 100, L"Elastic.LSADumpviaWindowsErrorReporting", L"Create LSASS memory dump"}
+    {L"\\DRIVERS\\ETC\\HOSTS", SEVEN_MATCH_CONTAINS, SEVEN_ACTION_BLOCK, 100, L"G0019", L"Modify hosts file"},
+    {L"\\SYSTEM32\\CODEINTEGRITY\\", SEVEN_MATCH_CONTAINS, SEVEN_ACTION_BLOCK, 100, L"G0020", L"Modify code integrity policy"},
+    {L"\\SYSWOW64\\CODEINTEGRITY\\", SEVEN_MATCH_CONTAINS, SEVEN_ACTION_BLOCK, 100, L"G0021", L"Modify code integrity policy"},
+    {L"SIPOLICY.P7B", SEVEN_MATCH_SUFFIX, SEVEN_ACTION_BLOCK, 100, L"G0022", L"Modify WDAC policy"},
+    {L"\\CIPOLICIES\\ACTIVE\\", SEVEN_MATCH_CONTAINS, SEVEN_ACTION_BLOCK, 100, L"G0023", L"Modify active CI policies"},
+    {L"", SEVEN_MATCH_EFI_MICROSOFT_BOOT, SEVEN_ACTION_BLOCK, 100, L"G0024", L"Modify EFI Microsoft boot files"},
+    {L"", SEVEN_MATCH_EFI_BOOT, SEVEN_ACTION_BLOCK, 100, L"G0025", L"Modify EFI fallback boot files"},
+    {L"\\BOOT\\BCD", SEVEN_MATCH_SUFFIX, SEVEN_ACTION_BLOCK, 100, L"G0026", L"Modify boot configuration database"},
+    {L"\\BOOTMGR", SEVEN_MATCH_SUFFIX, SEVEN_ACTION_BLOCK, 100, L"G0027", L"Modify boot manager"},
+    {L"\\WINLOAD.EFI", SEVEN_MATCH_SUFFIX, SEVEN_ACTION_BLOCK, 100, L"G0028", L"Modify Windows loader"},
+    {L"\\WINLOAD.EXE", SEVEN_MATCH_SUFFIX, SEVEN_ACTION_BLOCK, 100, L"G0029", L"Modify Windows loader"},
+    {L"\\WINRESUME.EFI", SEVEN_MATCH_SUFFIX, SEVEN_ACTION_BLOCK, 100, L"G0030", L"Modify Windows resume loader"},
+    {L"\\BOOTX64.EFI", SEVEN_MATCH_SUFFIX, SEVEN_ACTION_BLOCK, 100, L"G0031", L"Modify EFI boot loader"},
+    {L"\\BOOTMGFW.EFI", SEVEN_MATCH_SUFFIX, SEVEN_ACTION_BLOCK, 100, L"G0032", L"Modify EFI boot manager"},
+    /*
+     * A bare "ends with \NTOSKRNL.EXE" also hits C:\Users\foo\ntoskrnl.exe.
+     * Pin the rule to the real system32 image.
+     */
+    {L"\\WINDOWS\\SYSTEM32\\NTOSKRNL.EXE", SEVEN_MATCH_SUFFIX, SEVEN_ACTION_BLOCK, 100, L"S003", L"Modify Windows kernel image"},
+    /*
+     * Previously a bare "contains LSASS" blocked every user file whose name or
+     * directory contained lsass (C:\test\lsass.log, D:\backup\lsass.dmp).
+     * WER crash dumps live in a CrashDumps directory; the evaluation below also
+     * requires the .DMP extension.
+     */
+    {L"\\CRASHDUMPS\\LSASS", SEVEN_MATCH_CONTAINS, SEVEN_ACTION_BLOCK, 100, L"Elastic.LSADumpviaWindowsErrorReporting", L"Create LSASS memory dump"}
 };
 
 static const SEVEN_PATH_RULE g_FileAuditRules[] = {
@@ -170,11 +191,17 @@ static const SEVEN_PATH_RULE g_FileAuditRules[] = {
 
 static BOOLEAN SevenMatchPathRule(PCWSTR Path, const SEVEN_PATH_RULE* Rule)
 {
-    if (Rule->MatchKind == 0) {
+    if (Rule->MatchKind == SEVEN_MATCH_CONTAINS) {
         return SevenPathContains(Path, Rule->Pattern);
     }
-    if (Rule->MatchKind == 1) {
+    if (Rule->MatchKind == SEVEN_MATCH_SUFFIX) {
         return SevenPathEndsWith(Path, Rule->Pattern);
+    }
+    if (Rule->MatchKind == SEVEN_MATCH_EFI_BOOT) {
+        return SevenIsSystemEfiPath(Path, FALSE);
+    }
+    if (Rule->MatchKind == SEVEN_MATCH_EFI_MICROSOFT_BOOT) {
+        return SevenIsSystemEfiPath(Path, TRUE);
     }
     return SevenPathEquals(Path, Rule->Pattern);
 }
@@ -239,7 +266,8 @@ VOID SevenEvaluateProcessRules(
     UNREFERENCED_PARAMETER(ParentProcessId);
 
     *ShouldBlock = FALSE;
-    if (SevenIsTrustedProcess(ProcessId) || SevenIsCriticalSystemProcess(ProcessId)) {
+    if (SevenIsTrustedProcess(ProcessId) || SevenIsCriticalSystemProcess(ProcessId) ||
+        SevenIsSevenOwnProcess(ProcessId)) {
         return;
     }
     SevenCopyUnicodeToWide(imageBuffer, RTL_NUMBER_OF(imageBuffer), ImagePath);
@@ -281,7 +309,8 @@ VOID SevenEvaluateRegistryRules(
     ULONG index;
     ULONG matches = 0;
     *ShouldBlock = FALSE;
-    if (ObjectPath == NULL || SevenIsTrustedProcess(ProcessId) || SevenIsCriticalSystemProcess(ProcessId)) {
+    if (ObjectPath == NULL || SevenIsTrustedProcess(ProcessId) ||
+        SevenIsCriticalSystemProcess(ProcessId) || SevenIsSevenOwnProcess(ProcessId)) {
         return;
     }
     if (SevenIsWindowsServicingProcess(ProcessId) &&
@@ -312,7 +341,8 @@ VOID SevenEvaluateFileRules(
     ULONG index;
     ULONG matches = 0;
     *ShouldBlock = FALSE;
-    if (ObjectPath == NULL || SevenIsTrustedProcess(ProcessId) || SevenIsCriticalSystemProcess(ProcessId)) {
+    if (ObjectPath == NULL || SevenIsTrustedProcess(ProcessId) ||
+        SevenIsCriticalSystemProcess(ProcessId) || SevenIsSevenOwnProcess(ProcessId)) {
         return;
     }
     if (SevenIsWindowsServicingProcess(ProcessId) &&

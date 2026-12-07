@@ -42,7 +42,8 @@ static VOID SevenImageNotify(
     }
     if (ImageInfo != NULL && ImageInfo->SystemModeImage == 0 &&
         FullImageName != NULL && FullImageName->Buffer != NULL &&
-        !SevenIsTrustedProcess(ProcessId) && !SevenIsCriticalSystemProcess(ProcessId)) {
+        !SevenIsTrustedProcess(ProcessId) && !SevenIsCriticalSystemProcess(ProcessId) &&
+        !SevenIsSevenOwnProcess(ProcessId)) {
         SevenCopyUnicodeToWide(path, RTL_NUMBER_OF(path), FullImageName);
         if (SevenIsUserWritablePath(path)) {
             SevenEmitEvent(ProcessId, SEVEN_CATEGORY_IMAGE, SEVEN_BEHAVIOR_IMAGE_LOAD,
@@ -92,7 +93,7 @@ static OB_PREOP_CALLBACK_STATUS SevenObjectPreOperation(
     requester = PsGetCurrentProcessId();
     target = PsGetProcessId((PEPROCESS)OperationInformation->Object);
     if (requester == target || SevenIsTrustedProcess(requester) ||
-        SevenIsCriticalSystemProcess(requester)) {
+        SevenIsCriticalSystemProcess(requester) || SevenIsSevenOwnProcess(requester)) {
         ExReleaseRundownProtection(&g_SevenRundown);
         return OB_PREOP_SUCCESS;
     }
@@ -100,6 +101,7 @@ static OB_PREOP_CALLBACK_STATUS SevenObjectPreOperation(
                         targetPath, RTL_NUMBER_OF(targetPath), NULL);
     SevenGetProcessInfo(requester, NULL, 0, requesterPath, RTL_NUMBER_OF(requesterPath), NULL);
     protectedTarget = SevenIsTrustedProcess(target) ||
+                      SevenIsSevenOwnProcess(target) ||
                       SevenPathEquals(targetName, L"LSASS.EXE") ||
                       SevenPathEquals(targetName, L"MSMPENG.EXE") ||
                       SevenPathEquals(targetName, L"SECURITYHEALTHSERVICE.EXE") ||
@@ -110,7 +112,7 @@ static OB_PREOP_CALLBACK_STATUS SevenObjectPreOperation(
         return OB_PREOP_SUCCESS;
     }
 
-    if (SevenIsTrustedProcess(target) || SevenPathContains(targetName, L"SEVEN")) {
+    if (SevenIsTrustedProcess(target) || SevenIsSevenOwnProcess(target)) {
         shouldStrip = TRUE;
     } else if (SevenIsUserWritablePath(requesterPath)) {
         shouldStrip = TRUE;
