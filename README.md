@@ -33,6 +33,8 @@
 - 加入了C语言的SevenAgent行为保护和更多规则，ETW事件流和WMI实时回调
   （此开源版本为最新上传的版本，但“最新上传不等于最新”；旧版已被遗弃、删除）
 - 由于代码维护性太差（屎山），可以用拆分器把模块拆开查看
+- 感觉驱动部分整体像是串联PID和行为的Intelligent Behavior Prevention主动防御技术，属于自动决策的HIPS和行为链
+因为HIPS本身就是行为驱动，可以串联行为和PIDs就是EDR。自动决策又不会疯狂询问
 
 - 拓补链展示
 <img width="1817" height="902" alt="image" src="https://github.com/user-attachments/assets/d9826772-3f96-4255-973a-123183e2058d" />
