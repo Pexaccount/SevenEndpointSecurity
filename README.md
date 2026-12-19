@@ -1,84 +1,95 @@
-# SevenEndpointSecurity
+<p align="center">
+  <a href="https://github.com/Pexaccount/SevenEndpointSecurity">
+    <img src="https://sevenep.newera2625.top/logo.png" alt="SevenEndpointSecurity" width="80" height="80">
+  </a>
+</p>
 
-- SevenEndpointSecurity 是一个运行于 Windows 用户态&内核态、结合 EPP 与 EDR 能力的部分开源终端安全项目。
-- 所需环境：Windows10/11 x64，管理员权限，Webview运行库
+<h3 align="center">SevenEndpointSecurity</h3>
 
-## 注意事项
+<p align="center">
+  适用于 Windows 的终端防护平台（EPP），集成终端检测与响应（EDR）
+  <br />
+  <a href="https://github.com/Pexaccount/SevenEndpointSecurity/tree/main/docs">项目文档</a>
+  ·
+  <a href="https://github.com/Pexaccount/SevenEndpointSecurity/issues">问题反馈</a>
+  ·
+  <a href="https://github.com/Pexaccount/SevenEndpointSecurity/releases">下载</a>
+  <br />
+  <a href="README.en.md">English</a>
+  ·
+  简体中文
+  ·
+  <a href="README.zh-HANT.md">繁體中文</a>
+</p>
 
-- 详细阅读以下内容来获得稳定且安全的使用体验
-- **在控制台 > 设置"中开启DefenseMode来关闭进程防护，获得最低误报且最稳定的模式（适合日用）**
-- 无UI Endpoint，EDR & EPP架构。
-- ETW重新在C语言的SevenAgent启用。
-- 软件拦截并非删除，防止资料被误删。
-- 规则打磨了很久，主动防御误报很低。
-- 引擎误报问题已完全解决，参见[引擎更新](#SevenEngine)。
-- 若您的计算机可正常加载驱动（发行版本），那么Kvc驱动可以成功加载，程序主进程可以获得 PPL（稳定）。
-- 托盘右键可以打开控制台来查看详细信息
-- 控制台中可打开详细被拦截的威胁的操作链（拓补链）可大致还原程序行为
-- 若您需要让您的AI工具或您来修改代码，可以参考文档[Docs](https://github.com/Pexaccount/SevenEndpointSecurity/tree/main/docs)
-- 新增SevenEndpoint UI插件（可脱离），还请看看基于WinUI3 UI框架的SevenEndpoint控制台，支持云下载自定义插件[Github发行页面](https://github.com/WinDF-NES/SevenEndpointConsole/releases/tag/v1.2.0)
-- [SevenEngine云鉴定](https://sevenengine-cloud.onrender.com/)
+### 运行环境
 
----
+- Windows 10 或 Windows 11（x64）
+- 管理员权限
+- Microsoft Edge WebView2 运行时
 
-## 架构说明
+### 使用方法
 
-由Python和C语言编写，用户态杀毒软件，使用了稳定的SevenEDRDriver。
-本杀毒软件的拦截构建分为 **EDR** 和 **Endpoint**
+#### 安装与启动
 
-- 动态分析和静态拦截
-- 不开源核心技术，但保留规则开源
-- 加入ABD感染保护
-- 加入Behavior EDR
-- 内核态Behavior Driver，MiniFilter回调。
-- 加入了C语言的SevenAgent行为保护和更多规则，ETW事件流和WMI实时回调
-  （此开源版本为最新上传的版本，但“最新上传不等于最新”；旧版已被遗弃、删除）
-- 由于代码维护性太差（屎山），可以用拆分器把模块拆开查看
-- 感觉驱动部分整体像是串联PID和行为的Intelligent Behavior Prevention主动防御技术，属于自动决策的HIPS和行为链
-因为HIPS本身就是行为驱动，可以串联行为和PIDs就是EDR。自动决策又不会疯狂询问
+1. 打开 [GitHub Releases](https://github.com/Pexaccount/SevenEndpointSecurity/releases)，下载 **SevenEndpointDownloader**，按提示完成安装。
+2. 启动 `SevenEndPoint.exe`。SevenEP 在后台运行，右键单击系统托盘图标即可打开控制台。
+3. 如需独立的 WinUI 3 界面，可安装 [SevenEndpoint Console](https://github.com/WinDF-NES/SevenEndpointConsole/releases)。控制台支持在线下载插件。
 
-- 拓补链展示
-<img width="1817" height="902" alt="image" src="https://github.com/user-attachments/assets/d9826772-3f96-4255-973a-123183e2058d" />
+#### 选择防护模式
 
----
+默认模式会在进程启动时扫描其映像。如果日常使用中希望减少启动时的干预，可在**控制台 → 设置**中开启 `DefenseMode`。开启后会跳过进程映像扫描，保留行为追踪和新写入磁盘的文件扫描。SevenAgent 仍会拦截部分高置信度威胁。
 
-## SevenEngine
+#### 查看拦截原因
 
-- 更新为1220维的LightGBM机器学习引擎SevenEngine V4，误报极低，扫描PE文件，且效率高
-- 误报率展示<img width="1412" height="57" alt="image" src="https://github.com/user-attachments/assets/7c72b580-df54-4ead-acba-669303d737cf" />
-数据来源：[BrewTotal开放平台 - 竞技场](http://frp-add.com:53747/arena)
-误报率0.09%，在2026/12/5的排行榜误报第二低
-- 新增了两个自制杀毒软件的反病毒引擎（Xdows & Tanka2）
-致谢`XdowsSecurity`和`DEF（Tanka）`要是有黑文件，也可以发送至 `pextechnology@qq.com`
+在控制台中选中一条拦截记录，打开**行为链**。从父进程开始，沿连线查看它启动了哪些子进程、加载了哪些模块、写入了哪些文件。每个节点都会列出相关事件和分值，方便定位触发拦截的操作。
 
----
+**进程已终止**只说明该进程已停止运行。要确认文件是否被隔离或回滚，请查看对应的文件处置记录。
 
-## 鸣谢
+![SevenEP 行为链示例，展示父子进程、命中规则和处置记录](https://github.com/user-attachments/assets/d9826772-3f96-4255-973a-123183e2058d)
 
-- 致谢：WinDF-NES 、 Shiyi、QBZ-191、MEMZUAC、零度C-Mint
-- 零度C-Mint（SouXiao引擎作者，QQ:3327867352）为SevenEngine V2（旧版本）提供了黑样本特征
-- MEMZUAC（西瓜杀毒作者，QQ:3118296183）为SevenEndpoint提供了上百条行为规则
-- WinDF（NES室长，QQ:3293269439）为SevenEndpoint提供了WinUI3控制台版本的Frok，并提供了正式、实验性和预览三个更新通道
-- Shiyi（Xdows作者，QQ:2966643247）为SevenEndpoint提供了Xdows的全系列引擎
-- QBZ-191（Tanka引擎作者，QQ:3862067059）为SevenEndpoint提供了Tanka2 CLI Caller
+### 防护架构
 
----
+SevenEP 使用 Python 和 C 开发，结合用户态检测与内核态文件监控。项目部分开源，公开了行为规则和部分组件的源码。
 
-## 反馈与联系
+- **Endpoint** 负责进程防护、文件扫描和 ABD 感染防护。
+- **SevenAgent** 通过 Windows 事件跟踪（ETW）采集进程启动、模块加载等事件，并匹配行为规则。
+- **SevenEDRDriver** 通过文件系统微筛选器（Minifilter）回调监控文件操作。
+- **Behavior EDR** 将同一进程及其子进程的证据汇总到行为链中，按规则评分，触发拦截和回滚。
 
-若您遇到问题，请向邮箱 `pextechnology@qq.com` 汇报，也可以发送误报文件，群聊、邮箱均可，发送请注明病毒并压缩，设置压缩密码为"infected"
+开发者可从[项目文档](https://github.com/Pexaccount/SevenEndpointSecurity/tree/main/docs)了解模块分工、扫描 Worker、行为评分和日志，或查看 [SevenAgent 源码与规则](https://github.com/Pexaccount/SevenEndpointSecurity/tree/main/SevenAgent)。
 
-其中的扫描引擎和数据若有不足也请汇报；或者有更好的选择，可以告诉我们！
+### SevenEngine
 
-- SevenEndpoint官方QQ群聊：[群聊](https://qm.qq.com/q/5PTqeSIfhm) 快速获取最新版本
-- 开发者：[Karlmayer](https://github.com/Pexaccount)、[WinDF - NES](https://github.com/WinDF-NES)
-- 个人BiliBili：`Karlmayer`
-- 工作室Bilibili：`新启年工作室-NES`
-- 所属工作室：`新启年工作室（NewEraStudio - NES）`
-- 工作室网页：[NewEra](https://www.newera2625.top/)
-- 工作室群聊：[群聊](https://qm.qq.com/q/FcNEgTxFtK)
-- 个人邮箱：`pextechnology@qq.com`
+SevenEngine V4 使用基于 1,220 维特征的 LightGBM 模型扫描 Windows PE 文件。SevenEP 还集成了 Xdows 和 Tanka2 引擎，并提供 [SevenEngine 云鉴定](https://sevenengine-cloud.onrender.com/)。
 
-感谢所有帮助过SevenEndpoint[开发的人](#鸣谢)与支持者，需要联系 请到[反馈与联系](#反馈与联系)联系作者和[鸣谢](#鸣谢)联系他们哦
+<details>
+<summary>查看 2026 年 12 月 5 日的 BrewTotal 评测记录</summary>
 
-——感谢使用
+[BrewTotal 竞技场](http://frp-add.com:53747/arena)当日记录的 SevenEngine 误报率为 **0.09%**，仅有一款参评引擎的误报率更低。该结果仅反映当次评测的样本集。
+
+![BrewTotal 竞技场中的 SevenEngine 历史评测结果](https://github.com/user-attachments/assets/7c72b580-df54-4ead-acba-669303d737cf)
+
+</details>
+
+### 鸣谢
+
+| 贡献者 | 项目贡献 | QQ |
+| --- | --- | --- |
+| [WinDF](https://github.com/WinDF-NES) | 开发 WinUI 3 控制台分支，提供正式、实验和预览更新通道 | 3293269439 |
+| Shiyi | 提供 Xdows 系列扫描引擎 | 2966643247 |
+| QBZ-191 | 提供 Tanka2 命令行调用组件 | 3862067059 |
+| MEMZUAC（西瓜杀毒） | 为 SevenEP 提供上百条行为规则 | 3118296183 |
+| 零度C-Mint（SouXiao） | 为 SevenEngine V2 提供恶意样本特征 | 3327867352 |
+
+### 反馈与联系
+
+遇到误报、漏报或运行问题，请提交 [GitHub Issue](https://github.com/Pexaccount/SevenEndpointSecurity/issues) 或发邮件至 [pextechnology@qq.com](mailto:pextechnology@qq.com)。请附上 SevenEP 版本、Windows 版本、复现步骤和相关事件时间。提交前请隐去日志或截图中的个人信息。
+
+- [SevenEP 官方 QQ 群](https://qm.qq.com/q/5PTqeSIfhm) · [新启年工作室官网](https://www.newera2625.top/) · [工作室 QQ 群](https://qm.qq.com/q/FcNEgTxFtK)
+- 开发者 [Karlmayer](https://github.com/Pexaccount) · [WinDF](https://github.com/WinDF-NES)
+- 哔哩哔哩 `Karlmayer` · `新启年工作室-NES`
+
+### 许可协议
+
+本项目的使用与分发条款见 [LICENSE](https://github.com/Pexaccount/SevenEndpointSecurity/blob/main/LICENSE)。
