@@ -1,6 +1,6 @@
 # SevenEndpointSecurity
 
-- SevenEndpointSecurity 是一个运行于 Windows 用户态&内核态、结合 EPP 与 EDR 能力的开源终端安全项目。
+- SevenEndpointSecurity 是一个运行于 Windows 用户态&内核态、结合 EPP 与 EDR 能力的部分开源终端安全项目。
 - 所需环境：Windows10/11 x64，管理员权限，Webview运行库
 
 ## 注意事项
@@ -27,6 +27,7 @@
 本杀毒软件的拦截构建分为 **EDR** 和 **Endpoint**
 
 - 动态分析和静态拦截
+- 不开源核心技术，但保留规则开源
 - 加入ABD感染保护
 - 加入Behavior EDR
 - 内核态Behavior Driver，MiniFilter回调。
