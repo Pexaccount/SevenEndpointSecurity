@@ -57,7 +57,7 @@ SevenEP 使用 Python 和 C 开发，结合用户态检测与内核态文件监�
 - **SevenEDRDriver** 通过文件系统微筛选器（Minifilter）回调监控文件操作。
 - **Behavior EDR** 将同一进程及其子进程的证据汇总到行为链中，按规则评分，触发拦截和回滚。可以和其他防护组件共享已知的威胁情报，回滚和追溯行为和操作。
 
-开发者可从[项目文档](https://github.com/Pexaccount/SevenEndpointSecurity/tree/main/docs)了解模块分工、扫描 Worker、行为评分和日志，或查看 [SevenAgent 源码与规则](https://github.com/Pexaccount/SevenEndpointSecurity/tree/main/SevenAgent)。
+开发者可从[项目文档](https://github.com/Pexaccount/SevenEndpointSecurity/tree/main/docs)了解模块分工、扫描 Worker、行为评分和日志。
 
 ### SevenEngine
 
