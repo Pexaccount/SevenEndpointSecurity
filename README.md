@@ -10,15 +10,15 @@
   适用于 Windows 的终端防护平台（EPP），集成终端检测与响应（EDR）
   <br />
   <a href="https://github.com/Pexaccount/SevenEndpointSecurity/tree/main/docs">项目文档</a>
-  ·
+   
   <a href="https://github.com/Pexaccount/SevenEndpointSecurity/issues">问题反馈</a>
-  ·
+   
   <a href="https://github.com/Pexaccount/SevenEndpointSecurity/releases">下载</a>
   <br />
   <a href="README.en.md">English</a>
-  ·
+   
   简体中文
-  ·
+   
   <a href="README.zh-HANT.md">繁體中文</a>
 </p>
 
