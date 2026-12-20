@@ -61,7 +61,7 @@ SevenEP 使用 Python 和 C 开发，结合用户态检测与内核态文件监�
 
 ### SevenEngine
 
-SevenEngine V4 使用基于 1,220 维特征的 LightGBM 模型扫描 Windows PE 文件。SevenEP 还集成了 Xdows 和 Tanka2 引擎，并提供 [SevenEngine 云鉴定](https://sevenengine-cloud.onrender.com/)。
+SevenEngine V4 使用基于 1,220 维特征的 LightGBM 模型扫描 Windows PE 文件。SevenEP 还集成了 Xdows 和 Tanka2 引擎，并提供 [SevenEngine 云鉴定](https://sevenengine-cloud.onrender.com/)。另外接入了SevenCloud SHA256云情报[SevenCloud](https://sevencloud-v2.app.workbuddy.host/?sharecode=AYTB455U4S)，储存了1300万以上的SHA256。未命中、无法链接时使用机学再次扫描。
 
 <details>
 <summary>查看 2026 年 12 月 5 日的 BrewTotal 评测记录</summary>
