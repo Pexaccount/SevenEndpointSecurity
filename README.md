@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://github.com/Pexaccount/SevenEndpointSecurity">
-    <img src="https://sevenep.newera2625.top/logo.png" alt="SevenEndpointSecurity" width="80" height="80">
+    <img src="https://sevenep.newera2625.top/logo.png" alt="SevenEndpointSecurity" width="80">
   </a>
 </p>
 
