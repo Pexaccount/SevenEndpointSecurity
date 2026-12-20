@@ -32,7 +32,7 @@
 
 #### 安装与启动
 
-1. 打开 [GitHub Releases](https://github.com/Pexaccount/SevenEndpointSecurity/releases)，下载 **SevenEndpointDownloader**，按提示完成安装。
+1. 打开 [SevenEndpoint官方网站](sevenep.newera2625.top)，下载 **SevenEndpoint_standard.msi**，按提示完成安装。
 2. 启动 `SevenEndPoint.exe`。SevenEP 在后台运行，右键单击系统托盘图标即可打开控制台。
 3. 如需独立的 WinUI 3 界面，可安装 [SevenEndpoint Console](https://github.com/WinDF-NES/SevenEndpointConsole/releases)。控制台支持在线下载插件。
 
