@@ -3,9 +3,11 @@ from concurrent.futures import ThreadPoolExecutor
 from seven_chain import ReportBook, root_of, parent_of, resolve_owner, adopt_ledger
 import ntpath
 from seven_image_policy import ImagePolicy
-from seven_process_snapshot import process_snapshot
+from seven_process_snapshot import process_snapshot, start_monitor_scheduling, stop_monitor_scheduling
 from seven_copy_burst import CopyBurst, identical
 from seven_event_scan import Evidence, EventScans, FlashWorker, local_path, fingerprint
+import seven_cloud
+import seven_cloud_key
 
 _event_evidence = Evidence()
 _event_scans = None
@@ -120,6 +122,9 @@ _INT_TYPE_EN = {
 
 def _record_interception(record_type, name, path, threat_type='', confidence=0, engine='', action='terminated', extra=''):
     global _g_intercept_records
+    if threat_type == seven_cloud.THREAT:
+        engine = 'SevenCloud'
+        confidence = 100
     record_type = _INT_TYPE_EN.get(record_type, record_type)
     rec = {
         'time': time.time(),
@@ -141,10 +146,13 @@ def _record_interception(record_type, name, path, threat_type='', confidence=0, 
     incident_pid = int(match[1]) if match else 0
     if incident_pid:
         _reports.refresh(incident_pid,_refresh_chain)
-    # 统一事件链: 拦截记录自动镜像为通知(Recent Notifications 与 Recent Interceptions 一致)。
-    # 后续紧随的 _notify 同名同路径 10s 内去重, 不会出现双份。
+    # File verdicts have no process alert dialog. One _notify call owns both
+    # the tray message and its WebUI row. Observations stay in the event feed.
     try:
-        if rec.get('threat_type'):
+        if record_type in ('Event Scan', 'Malicious File Drop', 'Endpoint Secondary', 'File Protection'):
+            if action in ('blocked', 'quarantined', 'terminated', 'removed'):
+                _notify_file_block(path, incident_pid, action)
+        elif rec.get('threat_type'):
             # 威胁通知统一格式(用户要求 11-25): 标题 Threat Alert, 正文 Threat Alert <名称.扩展名>
             # action 透传(2026-12-01): WebUI 凭 action=quarantined 在详情弹窗显示 Open Quarantine 按钮
             _nm = str(rec.get('name') or '') or os.path.basename(str(rec.get('path') or '')) or 'Unknown.exe'
@@ -273,6 +281,34 @@ if getattr(sys, 'frozen', False):
     BASE_DIR = os.path.dirname(sys.executable)
 else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _setup_sevencloud(args):
+    """A text file can be supplied by an installer running as the endpoint user."""
+    if args:
+        try:
+            seven_cloud_key.provision_from_file(BASE_DIR, args[0])
+            return 0
+        except Exception:
+            return 1
+    from PyQt6.QtWidgets import QInputDialog
+    app = QApplication.instance() or QApplication(sys.argv)
+    password, ok = QInputDialog.getText(None, 'SevenCloud', '输入部署密码', QLineEdit.EchoMode.Password)
+    if not ok:
+        return 1
+    try:
+        seven_cloud_key.provision(BASE_DIR, password)
+    except Exception:
+        QMessageBox.warning(None, 'SevenCloud', '导入失败，请检查部署密码、SevenCloud.enc 和本机写入权限。')
+        return 1
+    QMessageBox.information(None, 'SevenCloud', '已保存到当前 Windows 账户。下次启动 SevenEndpoint 时生效。')
+    return 0
+
+
+# Provision before starting diagnostics, monitors or writing anything in Program Files.
+if __name__ == "__main__" and sys.argv[1:2] == ["--sevencloud-setup"]:
+    sys.exit(_setup_sevencloud(sys.argv[2:]))
+
 LINE_REPORT_DIR = os.path.join(BASE_DIR, 'Line')
 _IMAGE_POLICY = ImagePolicy(BASE_DIR)
 
@@ -2224,91 +2260,121 @@ def _edr_enforce_chain(pid, *, expected=None):
     _notify("Threat Alert","Threat Alert {}".format(name),pid=pid,name=name,path=path)
     # Preserve the journal and one-shot flag for late evidence. PID reuse clears them.
 
-# ============================ 释放台账 + 恶意判决回溯处置(方案1+2) ============================
-# 缺口(用户点破): 释放动作在扫描判不出恶意时"什么都不发生" -> dropper 投放后继续作恶;
-# 判毒滞后的文件日后被判恶意时, 没有"谁释放的 -> 回头处置"机制。
-# 方案1(台账+回溯): 每个新落盘 PE 记 (路径,时间,归因进程尽力) 24h; 任何文件被判恶意
-#   隔离(_quarantine_file 汇聚点) -> 回查台账 -> 处置释放者: 威胁标签循环击杀 + 终止现存实例。
-#   dropper 跑了也逃不掉: 其镜像一旦再次出现即被击杀。
-# 方案2(释放者计分): 归因成功的释放 -> dropper 行为分(可疑目录+10/其他+5) 入 EDR 账本,
-#   与危险命令/持久化/注入等信号 IOA 共振 —— 单次"无害"操作被跨时间累计吸收。
-_g_drop_ledger = {}          # path_norm -> dict(ts, pid, name, ppath)
+# 目录通知只证明文件出现。只有同一版本的写入证据可用于进程计分和处置。
+_g_drop_ledger = OrderedDict()
+_g_drop_creators = OrderedDict()
 _g_drop_ledger_lock = threading.Lock()
-_g_retro_handled = {}        # dropper_path -> ts 回溯处置幂等(10min)
-_SYS_GENERATED_FILES_L = None
+_g_retro_handled = {}
+_DROP_PE_EXTS = ('.exe', '.dll', '.sys', '.drv', '.scr', '.com', '.ocx', '.cpl', '.msi')
 
-def _drop_ledger_register(filepath, pid=0, name='', ppath=''):
-    """释放台账登记: 新落盘 PE 均记录(归因尽力), 24h 滚动保留。"""
-    try:
-        if not filepath or ':\\' not in filepath:
-            return
-        ext = os.path.splitext(filepath)[1].lower()
-        if ext not in ('.exe', '.dll', '.sys', '.scr', '.com', '.ocx', '.cpl', '.msi'):
-            return
-        global _SYS_GENERATED_FILES_L
-        if _SYS_GENERATED_FILES_L is None:
-            _SYS_GENERATED_FILES_L = {f.lower() for f in _SYS_GENERATED_FILES}
-        pl = os.path.normcase(os.path.abspath(filepath))
-        if _is_sys_generated_file(pl):
-            return
-        now = time.time()
-        _event_offer(pid, pl, 'DropLedger', urgent=False)
-        with _g_drop_ledger_lock:
-            _g_drop_ledger[pl] = dict(ts=now, pid=int(pid or 0),
-                                      name=str(name or ''), ppath=str(ppath or ''))
-            if len(_g_drop_ledger) > 5000:
-                for k in [k for k, v in _g_drop_ledger.items() if now - v['ts'] > 86400][:2500]:
-                    _g_drop_ledger.pop(k, None)
-    except Exception:
-        pass
 
-def _drop_ledger_dropper_of(filepath):
-    """查释放者: 精确路径优先, 否则同目录最新一条(同批释放归并)。"""
+def _drop_version(path):
     try:
-        pl = os.path.normcase(os.path.abspath(str(filepath or '')))
-        now = time.time()
-        with _g_drop_ledger_lock:
-            ent = _g_drop_ledger.get(pl)
-            if ent and ent.get('pid'):
-                return dict(ent)
-            d = os.path.dirname(pl)
-            best = None
-            for k, v in _g_drop_ledger.items():
-                if v.get('pid') and os.path.dirname(k) == d and now - v['ts'] < 86400:
-                    if best is None or v['ts'] > best['ts']:
-                        best = v
-            return dict(best) if best else None
-    except Exception:
+        return fingerprint(path)
+    except (OSError, ValueError):
         return None
 
-def _retro_drop_recheck(filepath):
-    """回溯处置钩子(挂 _quarantine_file): 任何文件被判恶意隔离时, 回查释放台账处置释放者:
-    威胁标签(循环击杀, 镜像再现即杀) + 终止现存实例 + 拦截记录 + 通知。"""
+
+def _note_drop_create(m):
+    """仅来自 SevenAgent 子进程的专用 stdout。管道读取线程不访问文件或扫描引擎。"""
+    pl = local_path(m['path'])
+    image = local_path(m['image'])
+    pid, hi, lo, stamp = m['pid'], m['created_hi'], m['created_lo'], m['event_time']
+    if (not pl.endswith(_DROP_PE_EXTS) or not image or not 4 < pid < 0xffffffff
+            or any(type(n) is not int for n in (pid, hi, lo, stamp))
+            or not 0 < (hi << 32 | lo) <= stamp or _is_sys_generated_file(pl)):
+        return
+    with _g_drop_ledger_lock:
+        old = _g_drop_creators.get(pl)
+        if old and old[0] > stamp:
+            return
+        writer = (pid, (hi, lo, image))
+        if old and old[0] == stamp and old[1] != writer:
+            writer = None
+        _g_drop_creators[pl] = (stamp, writer)
+        _g_drop_creators.move_to_end(pl)
+        if len(_g_drop_creators) > 5000:
+            _g_drop_creators.popitem(last=False)
+
+
+def _drop_ledger_register(filepath):
+    pl = local_path(filepath)
+    if not pl.endswith(_DROP_PE_EXTS) or _is_sys_generated_file(pl):
+        return
+    version = _drop_version(pl)
+    if not version:
+        return
+    now = time.time()
+    with _g_drop_ledger_lock:
+        old = _g_drop_ledger.get(pl)
+        if old and old['version'] == version and 0 <= now - old['ts'] < 86400:
+            return
+        _g_drop_ledger[pl] = dict(ts=now, version=version, writer=None)
+        _g_drop_ledger.move_to_end(pl)
+        if len(_g_drop_ledger) > 5000:
+            _g_drop_ledger.popitem(last=False)
+    _event_offer(0, pl, 'DropLedger', urgent=False)
+
+
+def _drop_ledger_dropper_of(filepath):
+    """同一路径、同一文件版本、创建时刻和存活的同一进程实例缺一不可。"""
+    pl = local_path(filepath)
+    with _g_drop_ledger_lock:
+        ent = _g_drop_ledger.get(pl)
+        if not ent or not 0 <= time.time()-ent['ts'] < 86400:
+            return None
+        created = _g_drop_creators.get(pl)
+    if not created and '~' in pl:
+        expanded = _expand_short_path(pl)
+        with _g_drop_ledger_lock:
+            created = _g_drop_creators.get(expanded)
+    if not created or not created[1] or _drop_version(pl) != ent['version']:
+        return None
+    stamp, writer = created
+    pid, identity = writer
+    image = identity[2]
+    name = ntpath.basename(image)
     try:
-        dropper = _drop_ledger_dropper_of(filepath)
+        st = os.stat(pl, follow_symlinks=False)
+        born_ns = getattr(st, 'st_birthtime_ns', st.st_ctime_ns)
+        if (abs(born_ns - (stamp - 116444736000000000) * 100) > 250_000_000
+                or is_system_path(image) or _is_own_chain_pid(pid)
+                or _drv_protected_process(pid, name, image, getattr(g_window, '_realtime_monitor', None))
+                or _SevenAgentHost._silvox_identity(pid) != identity):
+            return None
+    except (OSError, ValueError):
+        return None
+    with _g_drop_ledger_lock:
+        if _g_drop_ledger.get(pl) is not ent or ent['writer'] not in (None, writer):
+            return None
+        first = ent['writer'] is None
+        ent['writer'] = writer
+    if first:
+        _record_dropped_file(pid, pl)
+        _record_behavior(pid, name, image, 0, '文件落盘', '新建: ' + pl, instance=identity)
+    return pid, name, image, identity
+
+
+def _retro_drop_recheck(filepath, dropper):
+    """移动前验证文件版本，移动成功后再次核实进程实例。"""
+    try:
         if not dropper:
             return
-        pid = int(dropper.get('pid') or 0)
-        if pid <= 4:
+        pid, name, ppath, identity = dropper
+        if _is_own_chain_pid(pid) or _SevenAgentHost._silvox_identity(pid) != identity:
             return
-        name = dropper.get('name') or ''
-        ppath = dropper.get('ppath') or ''
         now = time.time()
         with _g_drop_ledger_lock:
-            if now - _g_retro_handled.get(ppath.lower() or str(pid), 0) < 600:
+            if now - _g_retro_handled.get(identity, 0) < 600:
                 return
-            _g_retro_handled[ppath.lower() or str(pid)] = now
-        if _is_own_chain_pid(pid):
-            return   # 自家链绝不处置
-        if ppath and is_system_path(ppath):
-            return   # 系统组件绝不处置
-        _tag_threat_path(ppath or (name or 'Dropper'), 'Drop-Retro')
+            _g_retro_handled[identity] = now
+        _tag_threat_path(ppath, 'Drop-Retro')
         killed = False
         chain_desc = ''
         rm = getattr(g_window, '_realtime_monitor', None) if g_window else None
         if rm:
             try:
-                chain = rm._terminate_chain(pid, name or 'unknown', ppath or '', full=True)
+                chain = rm._terminate_chain(pid, name, ppath, full=True, expected=identity)
                 chain_desc = ' -> '.join('{}({})'.format(n, p) for n, p, _t, _a in chain) or name
                 killed = bool(chain)
             except Exception:
@@ -2320,7 +2386,7 @@ def _retro_drop_recheck(filepath):
                              threat_type='Dropper Retro', confidence=85, engine='释放台账',
                              action='terminated' if killed else 'tagged',
                              extra='释放文件:{}({}) 链:{}'.format(os.path.basename(filepath),
-                                 time.strftime('%H:%M:%S', time.localtime(dropper.get('ts', now))),
+                                 time.strftime('%H:%M:%S', time.localtime(now)),
                                  chain_desc[:70]))
         _edr_add_event(pid, name or 'Unknown.exe', ppath or '', 'mal_drop', 20,
                        'Retro: dropper of later-flagged {}'.format(os.path.basename(filepath)))
@@ -2341,6 +2407,7 @@ def _quarantine_file(orig_path, threat='', *, retro=True):
         while os.path.exists(dest):
             dest = os.path.join(QUARANTINE_DIR, "{}.{}.quarantine".format(fname, n))
             n += 1
+        dropper = _drop_ledger_dropper_of(orig_path) if retro else None
         shutil.move(orig_path, dest)
         try:
             with open(dest + ".meta.json", 'w', encoding='utf-8') as f:
@@ -2350,7 +2417,7 @@ def _quarantine_file(orig_path, threat='', *, retro=True):
             pass
         try:
             if retro:
-                _retro_drop_recheck(orig_path)   # 释放台账回溯: 文件判恶意隔离 -> 追杀释放者
+                _retro_drop_recheck(orig_path, dropper)
         except Exception:
             pass
         return dest
@@ -2438,7 +2505,7 @@ def _remove_threat_tag(path, exempt=True):
     except Exception:
         return False
 
-def _quarantine_new_drop(filepath, vt='', enforce=False):
+def _quarantine_new_drop(filepath, vt='', enforce=False, *, retro=True):
     """恶意释放文件处置: DLL/OCX/SYS/EXE/TMP/COM -> 隔离(与驱动一致, 可还原); 其余 -> 删除。
     硬闸门: 创建时间早于监控启动(60s容差)的文件绝不自动处置 —— 只动新落盘的。
     enforce=True(引擎/模型已有判毒结论)时跳过时间闸门: 判毒是强信号, 旧文件同样隔离。"""
@@ -2459,11 +2526,10 @@ def _quarantine_new_drop(filepath, vt='', enforce=False):
         if not enforce and created < _g_dropscan_start_ts - 60:
             _log("[隔离-保守] {} 早于监控启动已存在, 不自动隔离(如需处置请手动): {}".format(ext, filepath))
             return 'kept'
-        dest = _quarantine_file(filepath, vt or 'Malicious Drop')
+        dest = _quarantine_file(filepath, vt or 'Malicious Drop', retro=retro)
         if dest:
             _log("[隔离-文件] 恶意释放文件已隔离(可还原): {} [{}]".format(filepath, vt))
             _scan_log("[隔离-文件] {} [{}]".format(filepath, vt))
-            _notify("Threat Alert", "Threat Alert {}".format(os.path.basename(filepath)))
             return 'quarantined'
         return 'kept'
     except Exception:
@@ -2518,7 +2584,7 @@ def _rollback_chain_files(pids, notify=True):
                 except Exception:
                     _sec = None
                 if _sec:
-                    dest = _quarantine_file(fp, 'Suspicious Behavior')
+                    dest = _quarantine_file(fp, 'Suspicious Behavior', retro=False)
                     if dest:
                         quarantined.append(fname)
                         _record_interception('攻击链文件隔离(端点研判)', fname, fp, threat_type='Suspicious Behavior',
@@ -2839,9 +2905,23 @@ _UI_DEBUG_FILE = os.path.join(BASE_DIR, 'Main', 'UIdebug.txt')
 os.makedirs(os.path.dirname(_UI_DEBUG_FILE), exist_ok=True)
 
 # ---- 退出诊断探针(临时): 定位静默退出, 稳定后移除 ----
+_diag_role = next((arg[2:] for arg in ('--file-monitor', '--engine-worker', '--worker',
+                  '--quarantinelist', '--quarantinedel', '--quarantinemove') if arg in sys.argv), 'main')
+
+def _diag_stream(stem):
+    suffix = '' if _diag_role == 'main' else '.' + _diag_role
+    stream = open(os.path.join(BASE_DIR, 'Main', stem + suffix + '.log'),
+                  'w' if stem == 'hb_trace' else 'a', encoding='utf-8')
+    if stem == 'hb_trace':
+        stream.write('{} pid={} role={} interval=30s\n'.format(
+            time.strftime('%Y-%m-%d %H:%M:%S'), os.getpid(), _diag_role))
+        stream.flush()
+    return stream
+
 try:
     import faulthandler as _fh_diag
-    _fh_diag.enable(open(os.path.join(BASE_DIR, 'Main', 'fault.log'), 'w', encoding='utf-8'))
+    _diag_fault = _diag_stream('fault')
+    _fh_diag.enable(_diag_fault)
 except Exception:
     pass
 
@@ -2880,9 +2960,10 @@ try:
     sys.excepthook = _diag_sys_hook
     threading.excepthook = _diag_excepthook
     atexit.register(_diag_atexit)
-    # 活体取证: 每30s导出全线程栈快照(外部TerminateProcess时, 最后一份=死亡现场)
-    _fh_diag.dump_traceback_later(30, repeat=True, file=open(
-        os.path.join(BASE_DIR, 'Main', 'hb_trace.log'), 'w', encoding='utf-8'))
+    # 诊断句柄须存活到进程退出。子进程不得截断或交叉覆盖主进程栈。
+    if _diag_role in ('main', 'file-monitor'):
+        _diag_hb = _diag_stream('hb_trace')
+        _fh_diag.dump_traceback_later(30, repeat=True, file=_diag_hb)
 except Exception:
     pass
 # ---- 探针结束 ----
@@ -2934,6 +3015,35 @@ def _endpoint_log(msg):
     """端点主防专用日志(新进程处置/快速拦截/二次研判/回滚)。"""
     _file_log(_ENDPOINT_LOG_FILE, msg)
 
+
+_cloud_client = None
+
+
+def _init_sevencloud(password=None):
+    global _cloud_client
+    try:
+        key = (seven_cloud_key.load_key(BASE_DIR) if password is None else
+               seven_cloud_key.provision(BASE_DIR, password))
+    except Exception as exc:
+        _endpoint_log('SEVENCLOUD locked ({})'.format(type(exc).__name__))
+        return False
+    _cloud_client = seven_cloud.SevenCloud(key, _endpoint_log)
+    _endpoint_log('SEVENCLOUD unlocked')
+    if seven_cloud.enabled(g_settings):
+        _cloud_client.warmup()
+    return True
+
+
+def _cloud_verdict(path, *, realtime=False, timeout=3):
+    client = _cloud_client
+    if client is not None and seven_cloud.enabled(g_settings):
+        try:
+            return client.check(path, realtime=realtime, timeout=timeout)
+        except Exception as exc:
+            _endpoint_log('SEVENCLOUD fallback ({})'.format(type(exc).__name__))
+    return None
+
+
 # ===== 托盘通知(全局, 线程安全: 经 _gui_queue 回 GUI 线程) =====
 _g_tray = None
 _g_last_chain_html = None
@@ -2947,7 +3057,17 @@ import collections as _collections
 _g_notifications = _collections.deque(maxlen=200)
 _g_notifications_lock = threading.Lock()
 
-def _notify(title, body, pid=None, name=None, path=None):
+def _notify_file_block(path, pid=0, action='blocked'):
+    """Use the file object, not the installer or interpreter, as the alert subject."""
+    target = str(path or '').strip().strip('"')
+    name = ntpath.basename(target)
+    if not name or name.casefold() in ('<unknown>', '<unknow>', '<none>', '-', '?'):
+        return
+    _notify('Threat Alert', 'Threat Alert ' + name, pid=pid if 4 < pid < 0xffffffff else 0,
+            name=name, path=target, action=action)
+
+
+def _notify(title, body, pid=None, name=None, path=None, *, action=''):
     """托盘气泡通知(任意线程可调)。Name 固定 SevenEndPointSecurity, 图标为 Icon/SevenEndpoint.ico。
     点击气泡弹出威胁详情(含'打开拦截链'按钮, 展示 Line/ 下最新链 HTML)。
     不去重: 重复拦截/重复启动全部入列(用户要求全量)。"""
@@ -2957,20 +3077,18 @@ def _notify(title, body, pid=None, name=None, path=None):
         _g_notifications.appendleft({
             'time': time.strftime("%H:%M:%S"), 'title': str(title), 'body': body,
             'pid': int(pid or 0), 'name': name or '', 'path': path or '',
-            '_ts': _ts})
+            '_ts': _ts, 'action': action})
     with _g_last_alert_lock:
         _g_last_alert.update({'title': title, 'body': body,
                               'pid': pid or 0, 'name': name or '', 'path': path or ''})
-    if _g_tray is not None:
-        def _do():
-            try:
-                _g_tray.showMessage(title, body, app_icon(), 2000)
-            except Exception:
-                pass
+    def _do():
         try:
-            _gui_queue.put(_do)
-        except Exception:
-            pass
+            if _g_tray is not None:
+                _g_tray.showMessage(title, body, app_icon(), 2000)
+        except Exception as exc:
+            _log('[通知] 托盘显示失败: {}'.format(exc))
+    # Startup alerts can arrive before the tray is assigned. Resolve it on the GUI thread.
+    _gui_queue.put(_do)
     _log("[通知] {}: {}".format(title, body))
 
 
@@ -3081,7 +3199,7 @@ _LINE_DIR = os.path.join(BASE_DIR, 'Line')
 _G_START_TIME = [time.time()]
 # 设置页强制开启的键(与UI开关一致), 控制台同样不允许关闭
 _CONSOLE_FORCED_ON = {'realtime_protect'}
-# 控制台可设置的模型选项(默认 SevenEngine V3 Flash)
+# 控制台保留旧配置键 seven-v3-flash，打包引擎已使用 SevenEngine V4。
 _CONSOLE_MODEL_OPTIONS = ('seven-v3-flash', 'xdows-flash', 'xdows-standard', 'xdows-pro', 'xdows-adaptive', 'tanka2', 'seven')
 
 def _console_threats(limit=200):
@@ -3769,7 +3887,7 @@ def _load_settings_json():
     """启动时从 settings.json 恢复设置(仅接受 g_settings 已存在的键)。"""
     try:
         if os.path.exists(SETTINGS_JSON_PATH):
-            with open(SETTINGS_JSON_PATH, 'r', encoding='utf-8') as f:
+            with open(SETTINGS_JSON_PATH, 'r', encoding='utf-8-sig') as f:
                 data = json.load(f)
             if isinstance(data, dict):
                 data.pop('wsc_takeover', None)
@@ -3781,8 +3899,6 @@ def _load_settings_json():
     # Only Defense 仅关闭进程映像扫描与拦截，链追踪及新落盘文件扫描继续运行。
     except Exception as e:
         _log("[设置] settings.json 读取失败: {}".format(e))
-    # 持久化副本是启动后的权威来源；不在这里写回文件，也不记录密钥内容。
-    CONFIG['cloud_api_key'] = g_settings.get('cloud_api_key', CONFIG.get('cloud_api_key', ''))
 
 def _save_settings_json():
     """同目录临时文件 + fsync + replace 原子提交；任何失败均清理并抛出。"""
@@ -3909,10 +4025,6 @@ CONFIG = {
     ],
     "whitelist_file": "whitelist.txt",
     "log_file": "engine.log",
-    "cloud_api_base": "https://cloudapi.xiguastudio.top",
-    "cloud_api_key": "scan_238e9dc876104329b9488495cfc4ea44",
-    "cloud_scan_enabled": True,
-    "cloud_timeout": 10,
 }
 
 if getattr(sys, 'frozen', False):
@@ -3939,11 +4051,11 @@ if os.path.exists(SHARED_CONFIG_PATH):
 CONFIG["whitelist_file"] = os.path.join(BASE_DIR, CONFIG["whitelist_file"])
 CONFIG["log_file"] = os.path.join(BASE_DIR, CONFIG["log_file"])
 
-# 外置引擎位置(SevenEngine\SevenEngine.py 及打包好的 SevenEngine.exe)
+# 外置引擎根目录。Seven V4 从自己的子目录加载同级 Model。
 SEVENGINE_DIR = os.path.join(BASE_DIR, "SevenEngine")
 if not os.path.isdir(SEVENGINE_DIR) and getattr(sys, 'frozen', False):
     SEVENGINE_DIR = os.path.join(os.path.dirname(sys.executable), "SevenEngine")
-SEVENGINE_EXE = os.path.join(SEVENGINE_DIR, "SevenEngine.exe")
+SEVENGINE_EXE = os.path.join(SEVENGINE_DIR, "SevenEngineV4", "BrewSevenEngine.exe")
 
 def _in_engine_dir(path):
     try:
@@ -4365,20 +4477,20 @@ logger = logging.getLogger("Engine")
 _engine_exe_missing_warned = False
 
 def _engine_use_exe():
-    """引擎调用方式: 设置为 exe 且 SevenEngine.exe 存在时返回 True。"""
+    """打包模式使用 V4 任务进程。只有可用的代码引擎才能作为回退。"""
     global _engine_exe_missing_warned
     try:
         _mode = g_settings.get("engine_mode", "exe")
     except Exception:
         _mode = "code"
-    if _mode != "exe":
+    if _mode != "exe" and _engine_v3_available():
         return False
-    if os.path.exists(SEVENGINE_EXE):
+    if os.path.isfile(SEVENGINE_EXE):
         return True
     if not _engine_exe_missing_warned:
         _engine_exe_missing_warned = True
-        _log("[扫描引擎] 未找到 SevenEngine.exe, 回退引擎代码模式: {}".format(SEVENGINE_EXE))
-    return False
+        _log(f"[扫描引擎] 未找到 V4 引擎: {SEVENGINE_EXE}")
+    return not _engine_v3_available()
 
 def _engine_v3_available():
     return os.path.exists(os.path.join(SEVENGINE_DIR, 'SevenEngine.py'))
@@ -4388,8 +4500,6 @@ def _worker_cmd():
         if getattr(sys, 'frozen', False):
             return [sys.executable, '--engine-worker']
         return [sys.executable, os.path.abspath(__file__), '--engine-worker']
-    if _engine_use_exe():
-        return [SEVENGINE_EXE, "--WORKER"]
     if getattr(sys, 'frozen', False):
         return [sys.executable, '--worker']
     return [sys.executable, os.path.abspath(__file__), '--worker']
@@ -4722,51 +4832,156 @@ class _Tanka2ScanWorker:
                 return ("MALICIOUS|Tanka2", max(score, 60), "Tanka2")
             return ("CLEAN", score, "Tanka2")
 
-# ===== SevenEngine V3 Flash(改名后原生无窗口引擎, Model\\SevenML.onnx) 2并发单发Worker =====
+# 保留旧的模型选择键和池接口。V4 每条管道同一时间只处理一个任务。
 _V3FLASH_CONCURRENCY = 2
 
 class _V3FlashScanWorker:
-    """SevenEngine V3 Flash(无窗口原生 exe):
-    每次扫描单发 [SevenEngine.exe <path>](CREATE_NO_WINDOW 无窗口), 最多 2 并发
-    (主防保留两个名额，后台每个独立实例同一时间只接一个任务);
-    回流信息解析见 _parse_engine_output(V3 Return:/Score: 与新版括号行双协议)。
-    返回 (res, conf, vt): CLEAN / MALICIOUS|Gen.Malware / ERROR。"""
-    def __init__(self):
-        self._slots = threading.BoundedSemaphore(_V3FLASH_CONCURRENCY)
-        self._ready = True      # 无常驻进程, 始终可用
-        self._proc = None
+    """旧 seven-v3-flash / seven 配置共用的 BrewSevenEngine V4 任务后端。"""
 
-    def _kill(self):
-        self._proc = None
+    class _Channel:
+        def __init__(self):
+            self.proc = None
+            self.retry_at = 0.0
+            self.serial = 0
+
+        @staticmethod
+        def _pump(proc, requests, replies):
+            # 每个进程独占一对队列。旧进程的迟到回包不能进入新连接。
+            # 写入和读取均在同一常驻线程，长路径写满管道也受调用方超时约束。
+            try:
+                with proc.stdin, proc.stdout:
+                    while True:
+                        line = proc.stdout.readline(1024 * 1024)
+                        if not line.endswith(b'\n'):
+                            raise ValueError('incomplete frame')
+                        frame = json.loads(line.decode('utf-8'))
+                        if not isinstance(frame, dict):
+                            raise ValueError('invalid response')
+                        replies.put(frame)
+                        request = requests.get()
+                        if request is None:
+                            proc.stdin.write(b'{"command":"EXIT"}\n')
+                            proc.stdin.flush()
+                            proc.stdout.readline(65536)
+                            return
+                        proc.stdin.write(request)
+                        proc.stdin.flush()
+            except (OSError, ValueError, RecursionError) as exc:
+                replies.put(exc)
+
+        def receive(self, deadline):
+            frame = self.replies.get(timeout=max(0, deadline - time.monotonic()))
+            if isinstance(frame, Exception):
+                raise frame
+            return frame
+
+        def close(self, graceful=True):
+            proc, self.proc = self.proc, None
+            if proc is None:
+                return
+            self.requests.put(None)
+            try:
+                if graceful and proc.poll() is None:
+                    try:
+                        proc.wait(timeout=0.6)
+                    except subprocess.TimeoutExpired:
+                        pass
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait(timeout=1)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                _log(f'[SevenV4] 关闭任务进程失败: {exc}')
+            finally:
+                self.thread.join(timeout=0.2)
+
+        def ensure(self, deadline):
+            if self.proc and self.proc.poll() is None and self.thread.is_alive():
+                return True
+            self.close(False)
+            if time.monotonic() < self.retry_at or time.monotonic() >= deadline:
+                return False
+            self.requests = queue.SimpleQueue()
+            self.replies = queue.SimpleQueue()
+            try:
+                self.proc = subprocess.Popen(
+                    [SEVENGINE_EXE], cwd=os.path.dirname(SEVENGINE_EXE),
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                self.thread = threading.Thread(target=self._pump,
+                    args=(self.proc, self.requests, self.replies), daemon=True,
+                    name=f'SevenV4-{self.proc.pid}')
+                self.thread.start()
+                hello = self.receive(deadline)
+                status = hello.get('engine_status') or {}
+                if (not isinstance(status, dict) or status.get('code') != 'SUCCESS'
+                        or 'target_info' in hello or 'scan_result' in hello
+                        or self.proc.poll() is not None):
+                    raise ValueError(f'invalid ready frame: {str(status)[:140]}')
+                self.serial = 0
+                return True
+            except (OSError, ValueError, queue.Empty) as exc:
+                self.close(False)
+                self.retry_at = time.monotonic() + 2
+                reason = 'timeout' if isinstance(exc, queue.Empty) else str(exc)
+                _log(f'[SevenV4] 握手失败: {reason}')
+                return False
+
+    def __init__(self, *, realtime=False):
+        from queue import Queue
+        self._realtime = realtime
+        self._channels = [self._Channel() for _ in range(_V3FLASH_CONCURRENCY if realtime else 1)]
+        self._free = Queue()
+        for channel in self._channels:
+            self._free.put(channel)
+
+    @property
+    def _proc(self):
+        return next((c.proc for c in self._channels if c.proc and c.proc.poll() is None), None)
+
+    @property
+    def _ready(self):
+        return self._proc is not None
 
     def _ensure(self):
-        self._ready = os.path.isfile(SEVENGINE_EXE)
-        return self._ready
+        # 主防保留两条独立通道，后台每个现有槽位只加载一个模型。
+        deadline = time.monotonic() + 15
+        if len(self._channels) == 1:
+            return self._channels[0].ensure(deadline)
+        with ThreadPoolExecutor(max_workers=len(self._channels), thread_name_prefix='SevenV4Warm') as warm:
+            slots = [warm.submit(c.ensure, deadline) for c in self._channels]
+            return all(slot.result() for slot in slots)
+
+    def _kill(self):
+        for channel in self._channels:
+            channel.close()
 
     def scan(self, filepath, quick=False, timeout=120):
-        if not os.path.exists(SEVENGINE_EXE):
-            _log("[V3Flash] 引擎不存在: {}".format(SEVENGINE_EXE))
-            return ("ERROR", 0, "")
-        deadline = time.monotonic()+timeout
-        if not self._slots.acquire(timeout=timeout):
-            return ("ERROR", 0, "")
+        deadline = time.monotonic() + timeout
         try:
-            left = deadline-time.monotonic()
-            if left<=0:
-                return ("ERROR",0,"")
-            return _exe_scan_file(filepath,timeout=left,strict=True)
+            channel = self._free.get(timeout=max(0, timeout))
+        except queue.Empty:
+            return ('ERROR', 0, 'TIMEOUT')
+        try:
+            if not channel.ensure(deadline):
+                return ('ERROR', 0, 'ERR_INITIALIZATION')
+            return _exe_scan_file(channel, filepath, deadline, self._realtime or quick)
+        except (OSError, ValueError, queue.Empty) as exc:
+            channel.close(False)
+            if isinstance(exc, queue.Empty):
+                _log('[SevenV4] 任务超时，连接已重置')
+                return ('ERROR', 0, 'TIMEOUT')
+            _log(f'[SevenV4] 任务连接异常: {exc}')
+            return None  # 现有池只在后台连接失败时允许重试
         finally:
-            self._slots.release()
+            self._free.put(channel)
 
 class _ScanWorkerFacade:
-    """按 scan_model 设置在 Xdows / Tanka2 / SevenEngine V3 Flash Worker 间路由(同接口 facade)。
-    'seven-v3-flash'(默认)/'seven' -> V3Flash 无窗口 2 并发单发引擎; 切换设置时杀掉旧后端, 下次扫描自动拉起新后端。
-    旧 'seven' 在代码模式且 SevenEngine.py 存在时仍走常驻 Worker(保留旧路径)。"""
-    def __init__(self):
+    """沿用现有模型配置，Seven 的打包模式通过 V4 常驻任务管道调用。"""
+    def __init__(self, *, realtime=False):
         self._xdows = _XdowsScanWorker()
         self._tanka = _Tanka2ScanWorker()
         self._seven = _ResidentScanWorker()
-        self._v3flash = _V3FlashScanWorker()
+        self._v3flash = _V3FlashScanWorker(realtime=realtime)
         self._kind = None
         self._route_lock = threading.RLock()
         self._scan_idle = threading.Condition()
@@ -4880,8 +5095,7 @@ class _ScanWorkerFacade:
 class _ScanWorkerPool:
     """Index 0 is reserved for process protection. Other workers are leased exclusively.
 
-    Persistent engines have independent pipes. V3 Flash and Tanka run one child per
-    request. EventScans owns its two worker instances outside this pool.
+    Seven V4 reuses one pipe per slot. Tanka runs one child per request. EventScans owns its two worker instances outside this pool.
     """
     def __init__(self, workers):
         self._workers = tuple(workers)
@@ -4989,7 +5203,7 @@ class _ScanWorkerPool:
             worker._kill()
 
 
-_SCAN_WORKER = _ScanWorkerFacade()
+_SCAN_WORKER = _ScanWorkerFacade(realtime=True)
 _SCAN_WORKER_POOL = _ScanWorkerPool([_SCAN_WORKER, _ScanWorkerFacade(), _ScanWorkerFacade()])
 
 class Whitelist:
@@ -5381,12 +5595,12 @@ _pe_parse_cache = {}
 _pe_parse_lock = threading.Lock()
 _pe_cache_max = 600
 
-def _parse_pe_all(filepath):
+def _parse_pe_all(filepath, *, scoring=False):
     try:
         st = os.stat(filepath)
-        cache_key = (st.st_mtime_ns, st.st_size, filepath)
+        cache_key = (st.st_mtime_ns, st.st_size, filepath, st.st_ino, st.st_ctime_ns, scoring)
     except:
-        cache_key = (0, 0, filepath)
+        cache_key = (0, 0, filepath, 0, 0, scoring)
     with _pe_parse_lock:
         if cache_key in _pe_parse_cache:
             _pe_parse_cache[cache_key] = _pe_parse_cache.pop(cache_key)
@@ -5396,13 +5610,15 @@ def _parse_pe_all(filepath):
         pe = pefile.PE(filepath, fast_load=True)
         info = {'apis': [], 'signer': None, 'sections': [], 'has_clr': False, 'import_count': 0, 'version_info': {}, 'is_dll': False, 'exports': [], 'export_count': 0, 'overlay_size': 0}
         try:
-            pe.parse_data_directories(directories=[
+            directories = [
                 pefile.DIRECTORY_ENTRY['IMAGE_DIRECTORY_ENTRY_IMPORT'],
                 pefile.DIRECTORY_ENTRY['IMAGE_DIRECTORY_ENTRY_SECURITY'],
                 pefile.DIRECTORY_ENTRY['IMAGE_DIRECTORY_ENTRY_COM_DESCRIPTOR'],
                 pefile.DIRECTORY_ENTRY['IMAGE_DIRECTORY_ENTRY_TLS'],
                 pefile.DIRECTORY_ENTRY['IMAGE_DIRECTORY_ENTRY_EXPORT'],
-            ])
+            ]
+            # 端点评分不需要解析图标、字符串表、导出表和覆盖数据。
+            pe.parse_data_directories(directories=directories[:2] if scoring else directories)
             info['is_dll'] = pe.is_dll()
             if hasattr(pe, 'DIRECTORY_ENTRY_IMPORT'):
                 for entry in pe.DIRECTORY_ENTRY_IMPORT:
@@ -5436,48 +5652,51 @@ def _parse_pe_all(filepath):
             for sec in pe.sections:
                 try:
                     sn = sec.Name.decode('utf-8', 'ignore').rstrip('\x00')
+                    if scoring and (not sec.Characteristics & 0x20000000 or sec.SizeOfRawData <= 4096):
+                        continue
                     se = sec.get_entropy()
                     sr = sec.SizeOfRawData
                     sc = sec.Characteristics
                     info['sections'].append((sn, se, sr, sc))
                 except:
                     pass
-            try:
-                pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY['IMAGE_DIRECTORY_ENTRY_RESOURCE']])
-                if hasattr(pe, 'VS_FIXEDFILEINFO') and pe.VS_FIXEDFILEINFO:
-                    ffi = pe.VS_FIXEDFILEINFO[0]
-                    info['version_info']['FileVersion'] = f"{ffi.FileVersionMS >> 16}.{ffi.FileVersionMS & 0xFFFF}.{ffi.FileVersionLS >> 16}.{ffi.FileVersionLS & 0xFFFF}"
-                if hasattr(pe, 'FileInfo'):
-                    for finfo in pe.FileInfo:
-                        for entry in finfo:
-                            if hasattr(entry, 'StringTable'):
-                                for st in entry.StringTable:
-                                    for k, v in st.entries.items():
-                                        try:
-                                            key = k.decode('utf-8', 'ignore')
-                                            val = v.decode('utf-8', 'ignore').strip()
-                                            if key == 'FileVersion' and 'FileVersion' in info['version_info'] and info['version_info']['FileVersion']:
-                                                continue
-                                            if val:
-                                                info['version_info'][key] = val
-                                        except:
-                                            pass
-            except:
-                pass
-            if hasattr(pe, 'DIRECTORY_ENTRY_EXPORT') and pe.DIRECTORY_ENTRY_EXPORT and pe.DIRECTORY_ENTRY_EXPORT.symbols:
-                for sym in pe.DIRECTORY_ENTRY_EXPORT.symbols:
-                    if sym.name:
-                        try:
-                            info['exports'].append(sym.name.decode('utf-8', 'ignore'))
-                        except:
-                            pass
-                info['export_count'] = len(info['exports'])
-            try:
-                _overlay_offset = pe.get_overlay_data_start_offset()
-                if _overlay_offset:
-                    info['overlay_size'] = os.path.getsize(filepath) - _overlay_offset
-            except:
-                pass
+            if not scoring:
+                try:
+                    pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY['IMAGE_DIRECTORY_ENTRY_RESOURCE']])
+                    if hasattr(pe, 'VS_FIXEDFILEINFO') and pe.VS_FIXEDFILEINFO:
+                        ffi = pe.VS_FIXEDFILEINFO[0]
+                        info['version_info']['FileVersion'] = f"{ffi.FileVersionMS >> 16}.{ffi.FileVersionMS & 0xFFFF}.{ffi.FileVersionLS >> 16}.{ffi.FileVersionLS & 0xFFFF}"
+                    if hasattr(pe, 'FileInfo'):
+                        for finfo in pe.FileInfo:
+                            for entry in finfo:
+                                if hasattr(entry, 'StringTable'):
+                                    for st in entry.StringTable:
+                                        for k, v in st.entries.items():
+                                            try:
+                                                key = k.decode('utf-8', 'ignore')
+                                                val = v.decode('utf-8', 'ignore').strip()
+                                                if key == 'FileVersion' and 'FileVersion' in info['version_info'] and info['version_info']['FileVersion']:
+                                                    continue
+                                                if val:
+                                                    info['version_info'][key] = val
+                                            except:
+                                                pass
+                except:
+                    pass
+                if hasattr(pe, 'DIRECTORY_ENTRY_EXPORT') and pe.DIRECTORY_ENTRY_EXPORT and pe.DIRECTORY_ENTRY_EXPORT.symbols:
+                    for sym in pe.DIRECTORY_ENTRY_EXPORT.symbols:
+                        if sym.name:
+                            try:
+                                info['exports'].append(sym.name.decode('utf-8', 'ignore'))
+                            except:
+                                pass
+                    info['export_count'] = len(info['exports'])
+                try:
+                    _overlay_offset = pe.get_overlay_data_start_offset()
+                    if _overlay_offset:
+                        info['overlay_size'] = os.path.getsize(filepath) - _overlay_offset
+                except:
+                    pass
         except:
             pass
         pe.close()
@@ -5849,84 +6068,54 @@ class _StudyProxy:
                 })
         return out
 
-def _parse_engine_output(stdout):
-    """解析 SevenEngine 引擎回流信息(V3 Flash exe / 旧 exe 兼容), 返回 (res, conf, vt)。
-    支持三种协议行:
-      V3:  Return:ML:Gen.Malware / Return:ML:Clean + Score:99
-      新版括号行: [Malware] path | Score:99 / [Clean] path | Score:x / [Error] path | Score:None
-      V2:  Result: / Confidence: / Info:"""
-    res, conf, vt = "CLEAN", 0, ""
-    seen_v3 = False
-    for _ln in (stdout or '').splitlines():
-        _ln = _ln.strip()
-        if _ln.startswith('Return:'):
-            seen_v3 = True
-            _r = _ln[len('Return:'):].strip()
-            if _r.upper().startswith('ML:'):
-                _v = _r[3:].strip()
-                if _v.lower() == 'clean':
-                    res = "CLEAN"
-                else:
-                    res = "MALICIOUS|{}".format(_v)
-                    vt = "ML:{}".format(_v)
-            else:
-                res = "ERROR"
-        elif _ln.startswith('Score:'):
-            try:
-                conf = int(_ln[len('Score:'):].strip())
-            except ValueError:
-                conf = 0
-        elif _ln.startswith('[Malware]') or _ln.startswith('[Clean]') or _ln.startswith('[Error]'):
-            seen_v3 = True
-            if _ln.startswith('[Malware]'):
-                res = "MALICIOUS|Gen.Malware"
-                vt = "V3Flash"
-            elif _ln.startswith('[Clean]'):
-                res = "CLEAN"
-                vt = "V3Flash"
-            else:
-                res = "ERROR"
-            m2 = re.search(r'Score:(\d+)', _ln)
-            conf = int(m2.group(1)) if m2 else 0
-        elif _ln.startswith('Result:'):
-            res = _ln[len('Result:'):].strip()
-        elif _ln.startswith('Confidence:'):
-            try:
-                conf = int(_ln[len('Confidence:'):].strip() or 0)
-            except ValueError:
-                conf = 0
-        elif _ln.startswith('Info:'):
-            vt = _ln[len('Info:'):].strip()
-    if seen_v3:
-        if res.startswith("MALICIOUS") and conf <= 0:
-            conf = 60
-        return res, conf, vt
-    if conf <= 0 and res.startswith('MALICIOUS'):
-        try:
-            conf = int(res.rsplit('|', 1)[1])
-        except Exception:
-            conf = 60
-    return res, conf, vt
+def _parse_engine_output(frame, task_id, path):
+    """V4 错误帧也可能带有 Benign 占位结果，先校验任务和引擎状态。"""
+    target = frame.get('target_info')
+    status = frame.get('engine_status')
+    if not isinstance(target, dict) or target.get('task_id') != task_id:
+        raise ValueError('task_id mismatch')
+    if not isinstance(status, dict) or not isinstance(status.get('code'), str):
+        raise ValueError('missing engine status')
+    if status['code'] != 'SUCCESS':
+        return ('ERROR', 0, status['code'])
+    if target.get('file_path') != path:
+        raise ValueError('file_path mismatch')
+    result = frame.get('scan_result')
+    if not isinstance(result, dict):
+        raise ValueError('missing scan result')
+    confidence = result.get('confidence')
+    if type(confidence) not in (float, int) or not 0 <= confidence <= 100:
+        raise ValueError('invalid confidence')
+    if result.get('verdict') == 'Benign':
+        return ('CLEAN', round(confidence), 'BrewSevenEngine')
+    if result.get('verdict') == 'Malware':
+        name = result.get('threat_name') or 'BrewSevenEngine.Malware.Generic'
+        if not isinstance(name, str):
+            raise ValueError('invalid threat name')
+        return ('MALICIOUS|' + name, round(confidence), name)
+    raise ValueError('unknown V4 verdict')
 
-def _exe_scan_file(filepath, timeout=120, strict=False):
-    """通过打包好的 SevenEngine.exe(CLI 模式, 无窗口)扫描单个文件, 返回 (res, conf, vt)。
-    回流解析见 _parse_engine_output(V3 / V3 Flash 括号行 / V2 兼容)。"""
-    try:
-        _env = dict(os.environ)
-        _env['PYTHONIOENCODING'] = 'utf-8'
-        proc = subprocess.run(
-            [SEVENGINE_EXE, filepath],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            text=True, encoding='utf-8', errors='replace',
-            timeout=timeout, env=_env, cwd=BASE_DIR,
-            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        if strict and not any(line.strip().startswith(('Return:', 'Result:', '[Clean]', '[Malware]', '[Error]'))
-                                     for line in proc.stdout.splitlines()):
-            return 'ERROR', 0, ''
-        return _parse_engine_output(proc.stdout)
-    except Exception as e:
-        _log("[扫描引擎] exe 调用失败: {}".format(e))
-        return "ERROR", 0, ""
+
+def _exe_scan_file(channel, filepath, deadline, high_priority):
+    path = os.path.abspath(os.fsdecode(filepath)).replace('\\', '/')
+    if path.startswith('//?/UNC/'):
+        path = '//' + path[8:]
+    elif path.startswith('//?/'):
+        path = path[4:]
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return ('ERROR', 0, 'TIMEOUT')
+    channel.serial += 1
+    task_id = f'sep_{channel.proc.pid}_{channel.serial}'
+    request = {'task_info': {'task_id': task_id,
+                             'priority': 'HIGH' if high_priority else 'NORMAL',
+                             'timeout_ms': max(1, int(remaining * 1000))},
+               'target': {'type': 'LOCAL_PATH', 'file_path': path,
+                          'file_name': path.rsplit('/', 1)[-1]}}
+    data = json.dumps(request, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    channel.requests.put(data + b'\n')
+    return _parse_engine_output(channel.receive(deadline), task_id, path)
+
 
 class _V3EngineAdapter:
     """SevenEngine V3(LightGBM 静态PE, MZ魔数, 阈值81)适配器:
@@ -5955,21 +6144,18 @@ class _V3EngineAdapter:
         return self.scan_file(filepath)
 
 class Scanner:
-    """扫描门面:实际引擎为 SevenEngine\\SevenEngine.py(SevenEngine 目录)。
+    """扫描门面，打包模式使用 SevenEngine V4，代码模式保留原 Python 接口。
     扫描结果格式保持 MALICIOUS|类型|来源|置信度 不变。
     支持两种调用方式(设置中切换):
-      code - import SevenEngine 代码模式(默认)
-      exe  - 调用打包好的 SevenEngine.exe(worker 常驻协议 / CLI 单文件)
+      code - import SevenEngine 代码模式
+      exe  - BrewSevenEngine V4 常驻进程，按任务收发 UTF-8 JSON
     V3 引擎(load_model+scan_file 接口)自动走 _V3EngineAdapter 适配。"""
     def __init__(self):
         self.whitelist = Whitelist()
         self._se = None
         self._se_lock = threading.Lock()
-        class _CloudCompat:
-            api_key = CONFIG.get("cloud_api_key", "")
-        self.cloud = _CloudCompat()
         if _engine_use_exe():
-            _log(">>> [扫描引擎] 调用方式: 打包引擎 SevenEngine.exe")
+            _log(">>> [扫描引擎] 调用方式: SevenEngine V4 常驻任务引擎")
         else:
             try:
                 self._ensure()
@@ -6126,7 +6312,6 @@ g_settings = {
     "DefenseMode": False,           # DefenseMode: True时不做进程扫描/进程拦截(放行所有进程), 保留主动防御+文件防护(落盘/注册表等照常拦)
     "suspend_scan": True,           # PYAS式挂起扫描: 可疑新进程先NtSuspendProcess冻结->扫描->判白恢复/判恶终止(False=旧的先杀后扫)
     "scan_model": "seven-v3-flash", # 扫描模型默认: seven-v3-flash|tanka2|xdows-flash|xdows-standard|xdows-pro|xdows-adaptive|seven —— DefenseMode开关均使用
-    "cloud_api_key": CONFIG.get("cloud_api_key", ""),
 }
 
 # ============================ 轻量行为EDR配置 ============================
@@ -6200,7 +6385,7 @@ EDR_API_CHAINS = [
     ('键盘记录', {'SetWindowsHookExW','GetAsyncKeyState'} | {'SetWindowsHookExA','GetAsyncKeyState'}, 25),
     ('凭证转储', {'MiniDumpWriteDump'} | {'CryptDuplicateKey'}, 30),
     ('屏幕监控', {'GetDC','BitBlt','CreateCompatibleBitmap'}, 15),
-    ('自启动', {'RegSetValueExW','RegCreateKeyExW'} & {'Software\\Microsoft\\Windows\\CurrentVersion\\Run'}, 20),
+    # Run 键持久化由真实注册表事件判定，导入表无法证明写入的键名。
     ('网络回连', {'WSAStartup','connect','socket'} | {'InternetOpenA','InternetConnectA'}, 15),
     ('反调试', {'IsDebuggerPresent','CheckRemoteDebuggerPresent'}, 10),
     ('进程操作', {'OpenProcess','TerminateProcess','CreateProcessW'}, 15),
@@ -7416,7 +7601,7 @@ class SettingsPage(ScrollPage):
             ("process_protect", "进程防护", "监控并拦截恶意程序启动", "cpu"),
             ("file_protect", "文件防护", "监控文件创建、删除、重命名操作", "folder"),
             ("file_modify_monitor", "修改监控", "监控文件修改操作（关闭可减少误报）", "folder"),
-            ("cloud_scan", "云端扫描", "启用云端哈希查询与AI推理检测", "server"),
+            ("cloud_scan", "云端扫描", "先向 SevenCloud 查询 SHA-256，未命中时继续本地扫描", "server"),
             ("menu_scan", "右键菜单扫描", "在文件右键菜单中加入扫描选项", "list"),
             ("etw_telemetry", "遥测拦截（端点规则）", "轻量行为遥测按Rules端点规则拦截（进程走快速通道+轮询兜底，网络/注册表轮询，无ETW会话近零CPU）", "network"),
             ("privacy_enabled", "隐私保护", "不上报任何文件信息", "shield_check"),
@@ -7425,6 +7610,8 @@ class SettingsPage(ScrollPage):
         self._toggle_widgets = {}
         for key, title, desc, icon in settings_list:
             _init_on = key in ("realtime_protect", "process_protect", "cloud_scan", "file_protect", "file_modify_monitor")
+            if key == "cloud_scan":
+                _init_on = bool(g_settings.get(key, True))
             if key == "etw_telemetry":
                 _init_on = bool(g_settings.get("etw_telemetry", False))
             if key == "policy_autorepair":
@@ -7450,7 +7637,7 @@ class SettingsPage(ScrollPage):
         eg_header.addWidget(eg_title)
         eg_header.addStretch()
         el.addLayout(eg_header)
-        eg_desc = QLabel("代码模式调用 SevenEngine.py（依赖本机 Python 环境）；exe 模式调用打包好的 SevenEngine.exe（无需 Python）")
+        eg_desc = QLabel("代码模式调用 SevenEngine.py（依赖本机 Python 环境）；exe 模式调用 SevenEngine V4 常驻任务引擎（无需 Python）")
         eg_desc.setFont(QFont("Microsoft YaHei", 8))
         eg_desc.setStyleSheet(f"background: transparent; color: rgb({th['text_secondary'].red()},{th['text_secondary'].green()},{th['text_secondary'].blue()});")
         el.addWidget(eg_desc)
@@ -7458,7 +7645,7 @@ class SettingsPage(ScrollPage):
         self._engine_combo.setFont(QFont("Microsoft YaHei", 9))
         self._engine_combo.setFixedHeight(36)
         self._engine_combo.addItem("调用引擎代码 (SevenEngine.py)")
-        self._engine_combo.addItem("调用打包引擎 (SevenEngine.exe)")
+        self._engine_combo.addItem("SevenEngine V4 (BrewSevenEngine.exe)")
         self._engine_combo.setCurrentIndex(1 if g_settings.get("engine_mode", "exe") == "exe" else 0)
         self._engine_combo.setStyleSheet(f"""
             QComboBox {{
@@ -7520,7 +7707,7 @@ class SettingsPage(ScrollPage):
         api_icon.setFixedSize(20, 20)
         api_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         api_header.addWidget(api_icon)
-        api_title = QLabel("云端 API Key")
+        api_title = QLabel("SevenCloud 部署密码")
         api_title.setFont(QFont("Microsoft YaHei", 9, QFont.Weight.Medium))
         api_title.setStyleSheet(f"background: transparent; color: rgb({th['text_secondary'].red()},{th['text_secondary'].green()},{th['text_secondary'].blue()});")
         api_header.addWidget(api_title)
@@ -7531,8 +7718,7 @@ class SettingsPage(ScrollPage):
         self.api_key_input = QLineEdit()
         self.api_key_input.setFixedHeight(34)
         self.api_key_input.setFont(QFont("Microsoft YaHei", 9))
-        self.api_key_input.setPlaceholderText("输入云端 API Key (scan_xxxxx)")
-        self.api_key_input.setText(CONFIG.get("cloud_api_key", ""))
+        self.api_key_input.setPlaceholderText("已配置" if _cloud_client else "输入 SevenCloud.enc 的部署密码")
         self.api_key_input.setEchoMode(QLineEdit.EchoMode.Password)
         api_row.addWidget(self.api_key_input, 1)
         save_btn = QPushButton("保存")
@@ -7546,20 +7732,13 @@ class SettingsPage(ScrollPage):
         self.addStretch()
 
     def _save_api_key(self):
-        key = self.api_key_input.text().strip()
-        old_key = g_settings.get('cloud_api_key', CONFIG.get('cloud_api_key', ''))
-        g_settings['cloud_api_key'] = key
-        try:
-            _save_settings_json()
-        except Exception as e:
-            g_settings['cloud_api_key'] = old_key
-            QMessageBox.critical(self, "保存失败", "API Key 持久化失败，运行配置未更改：\n{}".format(e))
+        password = self.api_key_input.text().strip()
+        self.api_key_input.clear()
+        if not _init_sevencloud(password):
+            QMessageBox.warning(self, "保存失败", "请检查部署密码、SevenCloud.enc 和本机写入权限。")
             return
-        CONFIG["cloud_api_key"] = key
-        if g_scanner and hasattr(g_scanner, 'cloud'):
-            g_scanner.cloud.api_key = key
-        _log("[设置] 云API Key已更新并持久化")
-        QMessageBox.information(self, "已保存", "API Key 已保存")
+        self.api_key_input.setPlaceholderText("已配置")
+        QMessageBox.information(self, "已保存", "SevenCloud 已在当前 Windows 账户解锁")
 
     def _on_engine_mode(self, idx):
         mode = "exe" if idx == 1 else "code"
@@ -7574,7 +7753,7 @@ class SettingsPage(ScrollPage):
             self._engine_combo.blockSignals(False)
             QMessageBox.critical(self, "保存失败", "引擎调用方式持久化失败，已恢复原设置：\n{}".format(e))
             return
-        _log("[设置] 引擎调用方式: {} (下次扫描由Worker facade受控切换)".format("打包引擎 SevenEngine.exe" if mode == "exe" else "引擎代码 SevenEngine.py"))
+        _log("[设置] 引擎调用方式: {} (下次扫描由Worker facade受控切换)".format("SevenEngine V4 常驻任务引擎" if mode == "exe" else "引擎代码 SevenEngine.py"))
 
     def _on_toggle(self, key, checked):
         global g_settings
@@ -7605,12 +7784,8 @@ class SettingsPage(ScrollPage):
             fm = getattr(self, '_file_monitor', None) or getattr(self.window(), '_file_monitor', None)
             if fm:
                 fm._send_command({"cmd": "set_config", "key": key, "value": checked})
-        if key == "cloud_scan":
-            CONFIG["cloud_scan_enabled"] = checked
-            if g_scanner and hasattr(g_scanner, 'cloud'):
-                pass
-            if checked and not CONFIG.get("cloud_api_key", ""):
-                QMessageBox.warning(self, "需要API Key", "请在下方输入云端 API Key 并保存")
+        if key == "cloud_scan" and checked and not _cloud_client:
+            QMessageBox.warning(self, "需要部署密码", "请在下方输入 SevenCloud 部署密码并保存")
         if key == "menu_scan":
             if checked:
                 ok = install_context_menu()
@@ -7669,8 +7844,6 @@ class SettingsPage(ScrollPage):
             val = CONFIG.get(key, g_settings.get(key, False))
             if key == "realtime_protect":
                 val = True
-            if key == "cloud_scan":
-                val = CONFIG.get("cloud_scan_enabled", True)
             g_settings[key] = val
             if item.toggle:
                 item.toggle.setChecked(bool(val))
@@ -8633,34 +8806,14 @@ class FileMonitor:
                 score_only = msg.get("score_only", False)
                 _gui_queue.put(lambda c=count, cr=creates, d=deletes, m=modifies, r=renames, f=list(files),
                                o=list(ops), pn=proc_name, pp=proc_pid, ppath=proc_path,
-                               rw=ransomware, so=score_only:
-                               self._show_dialog(c, cr, d, m, r, f, o, pn, pp, ppath, rw, so))
-            elif msg.get("type") == "drop_attribution":
-                # 方案1+2: file-monitor 释放归因(方案1同步归因结果) -> 台账登记 + dropper 计分
-                _da_path = msg.get("path") or ''
-                _da_pid = int(msg.get("pid") or 0)
-                _da_name = msg.get("name") or ''
-                _da_ppath = msg.get("ppath") or ''
-                if _da_path:
-                    _drop_ledger_register(_da_path, _da_pid, _da_name, _da_ppath)
-                    if _da_pid and not _is_own_chain_pid(_da_pid) and _da_ppath \
-                            and not is_system_path(_da_ppath):
-                        _susp = any(d in _da_path.lower() for d in
-                                    ('\\appdata\\', '\\temp\\', '\\tmp\\', '\\programdata\\',
-                                     '\\users\\public\\', '\\downloads\\', '\\desktop\\',
-                                     '\\recycle\\'))
-                        _edr_add_event(_da_pid, _da_name or 'Unknown.exe', _da_ppath, 'dropper',
-                                       10 if _susp else 5,
-                                       'Dropped executable: {}'.format(_da_path))
-                        _endpoint_log("DROPPER-SCORE {}({}) -> {} ({}分, 可疑目录={})".format(
-                            _da_name or 'Unknown.exe', _da_pid, _da_path,
-                            10 if _susp else 5, _susp))
+                               rw=ransomware, so=score_only, born=msg.get("proc_born", 0):
+                               self._show_dialog(c, cr, d, m, r, f, o, pn, pp, ppath, rw, so, born))
             elif msg.get("type") == "rollback_result":
                 self._rollback_count = msg.get("count", 0)
                 self._rollback_failed = msg.get("failed", 0)
                 self._rollback_failed_files = msg.get("failed_files", [])
                 self._rollback_event.set()
-            elif msg.get("type") == "drop_scan":
+            elif msg.get("type") in ("drop_scan", "dll_drop"):
                 # 文件监控Worker全盘转交的新落盘可执行/脚本 -> 引擎扫描队列(既有Worker管线)
                 _dp = msg.get("path", "")
                 if _dp:
@@ -8678,44 +8831,8 @@ class FileMonitor:
                     if rule:
                         threading.Thread(target=monitor._respond_copy_chain,
                                          args=(rule,members,0),daemon=True).start()
-            elif msg.get("type") == "dll_drop":
-                # 白加黑行为判定(非名单): 落盘DLL与System32/SysWOW64同名系统DLL重复
-                # -> 侧载副本, 隔离(可还原)+拦截记录; 普通DLL -> 引擎扫描队列
-                _bp = msg.get("path", "")
-                if not _bp:
-                    pass
-                elif _is_system_dll_replica(_bp):
-                    try:
-                        _bparent = _find_parent_process(_bp)
-                        _bpid, _bname, _bpath = (_bparent[0], _bparent[1], _bparent[2]) if _bparent else (0, '', '')
-                        _log("[拦截-DLL] 系统DLL侧载副本: {} 宿主:{}({})".format(_bp, _bname or '?', _bpid))
-                        _record_interception('敏感操作(系统DLL侧载副本)', os.path.basename(_bp), _bp,
-                                             threat_type='System DLL Sideload Replica', confidence=90,
-                                             engine='行为判定', action='blocked',
-                                             extra='与System32/SysWOW64同名DLL重复; 宿主:{}({})'.format(_bname, _bpid))
-                        _edr_add_event(_bpid, _bname or 'Unknown.exe', _bpath or '', 'dll_drop', 15,
-                                       'System DLL replica dropped (sideload staging): {}'.format(_bp))
-                        _qdest = _quarantine_file(_bp, 'System DLL Sideload Replica')
-                        if _qdest:
-                            _log(f"[拦截-DLL] 侧载副本已隔离: {_bp}")
-                            _notify("Threat Alert", "Threat Alert {}".format(os.path.basename(_bp)),
-                                    pid=_bpid, name=_bname or os.path.basename(_bp), path=_bp)
-                        else:
-                            try:
-                                os.remove(_bp)
-                            except Exception:
-                                pass
-                    except Exception:
-                        pass
-                else:
-                    try:
-                        _rm = getattr(self._parent, '_realtime_monitor', None)
-                        if _rm is not None and hasattr(_rm, '_drop_scan_queue'):
-                            _rm._drop_scan_queue.put(_bp)
-                    except Exception:
-                        pass
 
-    def _show_dialog(self, count, creates, deletes, modifies, renames, files, ops, proc_name, proc_pid, proc_path, ransomware=False, score_only=False):
+    def _show_dialog(self, count, creates, deletes, modifies, renames, files, ops, proc_name, proc_pid, proc_path, ransomware=False, score_only=False, born=0):
         """托盘模式: 文件操作达阈值(60) -> 行为规则判定 -> 豁免放行 或 自动回滚+终止整链+Ransom Block(无需确认)。
         豁免不看进程名(名单永远缺一套软件且可被冒名绕过), 只看行为:
           1) 写入者是系统组件位置(is_system_path, 管理员才能写入) -> OS正常行为;
@@ -8737,6 +8854,9 @@ class FileMonitor:
                 _record_behavior(proc_pid, proc_name or '未知', proc_path or '', 0, '批量文件操作(放行)',
                                  f'创建:{creates} 删除:{deletes} 修改:{modifies} 重命名:{renames}')
                 return
+            expected = (born >> 32, born & 0xffffffff, ntpath.normcase(proc_path)) if born else None
+            if proc_pid and (not expected or _SevenAgentHost._silvox_identity(proc_pid) != expected):
+                proc_pid, proc_name, proc_path, expected = 0, '', '', None
             _pp = (proc_path or '')
             _pp_sys = bool(_pp) and is_system_path(_pp)
             _doc_del = False
@@ -8781,18 +8901,18 @@ class FileMonitor:
                     pid=proc_pid, name=proc_name or 'Unknown.exe', path=proc_path)
             # 自动回滚全部操作 + 终止整条进程链
             threading.Thread(target=self._do_rollback_and_terminate,
-                             args=(ops, files, proc_name, proc_pid, proc_path, True),
+                             args=(ops, files, proc_name, proc_pid, proc_path, True, expected),
                              daemon=True).start()
         except Exception as e:
             _log("[文件监控] 处理异常: {}".format(e))
             self._send_command({"cmd": "resume"})
 
-    def _do_rollback_and_terminate(self, ops, files, proc_name, proc_pid, proc_path, ransomware=False):
+    def _do_rollback_and_terminate(self, ops, files, proc_name, proc_pid, proc_path, ransomware=False, expected=None):
         try:
             if proc_pid:
                 rm = getattr(self._parent, '_realtime_monitor', None)
                 if rm:
-                    chain = rm._terminate_chain(proc_pid, proc_name, proc_path, full=True)
+                    chain = rm._terminate_chain(proc_pid, proc_name, proc_path, full=True, expected=expected)
                     if chain:
                         _log("[拦截-文件] 回滚并终止进程链: {}({}) {}".format(proc_name, proc_pid, proc_path))
                         _record_behavior(proc_pid, proc_name or '未知', proc_path or '', 0, '文件防护终止', f'回滚并终止 共{len(chain)}个进程')
@@ -8814,8 +8934,7 @@ class FileMonitor:
                             _record_interception('文件防护', proc_name or '未知', proc_path or '',
                                 action='terminated',
                                 extra=f'PID:{proc_pid} 回滚{len(ops)}个文件 终止{len(chain)}个进程')
-            else:
-                self._block_suspicious_processes(files)
+            # 无可信进程时仍执行文件回滚，不按所在目录批量终止程序。
             self._rollback_event.clear()
             self._rollback_count = 0
             self._rollback_failed = 0
@@ -8828,9 +8947,10 @@ class FileMonitor:
             if _failed > 0:
                 _ff = getattr(self, '_rollback_failed_files', [])
                 _log("[文件防护] 回滚失败文件(无备份且无VSS): {}".format('; '.join(_ff[:5])))
-            self._send_command({"cmd": "resume"})
         except Exception as e:
             _log("[文件防护] 回滚并终止异常: {}".format(e))
+        finally:
+            self._send_command({"cmd": "resume"})
 
     def _do_rollback(self, ops, files, proc_name, proc_pid, proc_path):
         try:
@@ -8843,8 +8963,7 @@ class FileMonitor:
                         _record_behavior(proc_pid, proc_name or '未知', proc_path or '', 0, '文件防护终止', f'仅回滚 终止{len(chain)}个进程')
                         for t_name, t_pid, t_path, t_access in chain:
                             _record_behavior(t_pid, t_name, t_path, proc_pid, '进程终止', f'文件防护 权限:0x{t_access:04x}')
-            else:
-                self._block_suspicious_processes(files)
+            # 无可信进程时仍执行文件回滚，不按所在目录批量终止程序。
             self._rollback_event.clear()
             self._rollback_count = 0
             self._rollback_failed = 0
@@ -8857,62 +8976,10 @@ class FileMonitor:
             if _failed > 0:
                 _ff = getattr(self, '_rollback_failed_files', [])
                 _log("[文件防护] 回滚失败文件(无备份且无VSS): {}".format('; '.join(_ff[:5])))
-            self._send_command({"cmd": "resume"})
         except Exception as e:
             _log("[文件防护] 回滚异常: {}".format(e))
-
-    def _block_suspicious_processes(self, files):
-        try:
-            rm = getattr(self._parent, '_realtime_monitor', None)
-            if not rm:
-                return
-            procs = rm._enum_processes()
-            my_pid = os.getpid()
-            parent_pid = 0
-            my_info = procs.get(my_pid)
-            if my_info:
-                parent_pid = my_info[2]
-            system_pids = set()
-            for pid, info in list(procs.items()):
-                p_name, p_path, _ = info
-                p_norm = (p_path or '').lower().replace('\\', '/')
-                if not p_path or is_system_path(p_path) or '/appdata/local/programs/' in p_norm:
-                    # 行为规则(不看进程名): 系统组件位置/已安装软件目录的驻留进程
-                    # 不因"恰好位于文件所在目录"被株连终止
-                    system_pids.add(pid)
-            system_pids.add(my_pid)
-            if parent_pid:
-                system_pids.add(parent_pid)
-            file_dirs = set()
-            for fp in files:
-                d = os.path.dirname(fp).lower()
-                if d:
-                    file_dirs.add(d)
-            killed = []
-            for pid, info in list(procs.items()):
-                if pid in system_pids:
-                    continue
-                p_name, p_path, _ = info
-                if not p_path:
-                    continue
-                p_lower = p_path.lower()
-                should_kill = False
-                for fd in file_dirs:
-                    if fd in p_lower:
-                        should_kill = True
-                        break
-                if should_kill:
-                    chain = rm._terminate_chain(pid, p_name, p_path)
-                    if chain:
-                        killed.append((p_name, pid, p_path))
-                        _record_behavior(pid, p_name, p_path, 0, '文件防护终止', f'阻止可疑进程 权限:0x{chain[0][3]:04x}' if chain else '')
-                        for t_name, t_pid, t_path, t_access in chain:
-                            _record_behavior(t_pid, t_name, t_path, pid, '进程终止', f'文件防护 权限:0x{t_access:04x}')
-            if killed:
-                for name, pid, path in killed:
-                    _log("[拦截-文件] 终止进程 {}({}) {}".format(name, pid, path))
-        except Exception as e:
-            _log("[文件防护] 拦截进程异常: {}".format(e))
+        finally:
+            self._send_command({"cmd": "resume"})
 
     def stop(self):
         self._stop_flag.set()
@@ -10742,6 +10809,7 @@ class RealtimeMonitor:
         self._known_pids = set()
         self._known_births = {}
         self._start_queue = queue.PriorityQueue(maxsize=512)
+        self._drop_scan_queue = queue.Queue()
         self._chain_pool = ThreadPoolExecutor(max_workers=6,thread_name_prefix='ChainStop')
         self._snapshot_source = None
         self._snapshot_warn_at = 0.0
@@ -10753,7 +10821,7 @@ class RealtimeMonitor:
         # 修复: 原为 set 只增不减, 恶意样本每轮换新路径导致无限累积、长跑内存持续增长。
         self._terminated_paths = OrderedDict()
         self._terminated_lock = threading.Lock()
-        self._scan_inflight = {}  # path_lower -> 判决开始时间(判决进行中僵尸分支不预杀同胞实例)
+        self._scan_inflight = {}  # path_lower -> fallback scan start (monotonic), never a block verdict
         self._edr = None  # 由 PASWWindow 注入 BehaviorEDR 引用
         self._msi_scanned = {}  # msi路径 -> 上次分析时间(防重复扫描内嵌实例)
         self._copy_burst = CopyBurst()
@@ -11261,7 +11329,7 @@ class RealtimeMonitor:
     def _endpoint_secondary_check(self, path, name='', pid=0, ppid=0):
         """端点二次研判:引擎判白后端点仍独立检查, 不做单点判决。
         返回 None=放行; (reason, score)=端点拦截。
-        受信签名直接放行; EDR静态评分>=70拦截; 40~69记入事件账本参与链式累积。"""
+        受信签名直接放行。静态评分达到阈值拦截。中间分数仅在有实际进程时参与累计。"""
         try:
             if not path or not os.path.exists(path):
                 return None
@@ -11283,17 +11351,20 @@ class RealtimeMonitor:
                     score, reasons = 0, []
             if score >= EDR_SCORE_THRESHOLD:
                 reason = 'Endpoint secondary verdict: score={} | {}'.format(score, ' | '.join(str(r) for r in reasons[:5]))
-                _log("[端点研判] 引擎判白但端点独立研判拦截: {} 评分{} {}".format(
+                _log("[端点研判] 端点独立研判拦截: {} 评分{} {}".format(
                     os.path.basename(path), score, reasons[:5]))
                 _endpoint_log("SECONDARY-BLOCK {}({}) score={} | {}".format(
                     name or os.path.basename(path), pid, score, ' | '.join(str(r) for r in reasons[:5])))
                 return reason, score
             if score >= 40:
-                # 未达拦截线: 记入事件账本, 链式累积仍可能触发回滚(不放行也不拦截)
-                _edr_add_event(int(pid or 0), name or os.path.basename(path), path, 'violation', 5,
-                               'Endpoint static score {} ({})'.format(score, '; '.join(str(r) for r in reasons[:3])))
-                _endpoint_log("SECONDARY-SUSPICIOUS {}({}) score={} 记入账本 | {}".format(
-                    name or os.path.basename(path), pid, score, ' | '.join(str(r) for r in reasons[:3])))
+                detail = 'Endpoint static score {} ({})'.format(score, ' | '.join(map(str, reasons[:3])))
+                if pid:
+                    _edr_add_event(int(pid), name or os.path.basename(path), path, 'violation', 5, detail)
+                else:
+                    _event_offer(0, path, 'Endpoint-Secondary', detail, scan=False)
+                _endpoint_log("SECONDARY-SUSPICIOUS {}({}) score={} {} | {}".format(
+                    name or os.path.basename(path), pid, score,
+                    '进程线索' if pid else '文件线索，不计进程分', ' | '.join(map(str, reasons[:3]))))
             return None
         except Exception as e:
             _log("[端点研判] 异常: {}".format(e))
@@ -11479,9 +11550,6 @@ class RealtimeMonitor:
             if is_system_path(path):
                 if debug: _log("[调试] {} 否决: system path".format(_fname))
                 return False
-            if _authenticode_ok(path):
-                if debug: _log("[调试] {} 否决: 签名链验证通过".format(_fname))
-                return False
             if self._is_self_product(name, path):
                 if debug: _log("[调试] {} 否决: self product".format(_fname))
                 return False
@@ -11511,6 +11579,9 @@ class RealtimeMonitor:
                 pass
             if g_scanner is not None and g_scanner.whitelist.contains(path):
                 if debug: _log("[调试] {} 否决: whitelist".format(_fname))
+                return False
+            if _authenticode_ok(path):
+                if debug: _log("[调试] {} 否决: 签名链验证通过".format(_fname))
                 return False
             if debug: _log("[调试] {} 通过全部豁免 -> 允许快速拦截".format(_fname))
             return True
@@ -11567,6 +11638,63 @@ class RealtimeMonitor:
             self._terminated_paths[path_lower] = time.time()
             while len(self._terminated_paths) > self._TERMINATED_PATHS_MAX:
                 self._terminated_paths.popitem(last=False)
+
+    def _process_verdict(self, path):
+        """Only a confirmed path or an active threat tag authorizes a repeat block."""
+        key = path.lower()
+        with self._terminated_lock:
+            if key in self._terminated_paths:
+                return 'block'
+            pending = self._scan_inflight.get(key)
+        if _is_threat_tagged(path):
+            return 'block'
+        if pending and time.monotonic() - pending < 180:
+            return 'pending'
+        return None
+
+    def _repeat_exempt(self, name, path):
+        return (self._is_self_product(name, path) or self._is_user_allowed(path)
+                or is_system_path(path) or _is_tag_exempt(path)
+                or path.lower() in self._virtualized_paths
+                or (g_scanner is not None and g_scanner.whitelist.contains(path)))
+
+    def _stop_repeat(self, pid, name, path, ppid, born, *, note_start=None, timing=None):
+        """A confirmed image never needs a scan. Bind stop and evidence to the same lifetime."""
+        if self._repeat_exempt(name, path):
+            with self._terminated_lock:
+                self._terminated_paths.pop(path.lower(), None)
+            if note_start:
+                note_start()
+            return
+        if self._stop_flag.is_set() or g_settings.get('DefenseMode', False):
+            return
+        if not born and note_start and not note_start():
+            return
+        with self._suspended_lock:
+            item = self._suspended.get(pid)
+            if item and (not born or item[3] == born):
+                if pid in self._no_resume:
+                    # A static hit on this instance already issued the stop. Its
+                    # telemetry hand-off must not issue a second stop or a scan.
+                    return
+                self._no_resume.add(pid)
+        ready = time.monotonic()
+        ok, access = self._terminate_process(pid, born=born)
+        elapsed = timing(ready) if timing else ''
+        if born and note_start:
+            note_start()
+        if not ok:
+            _endpoint_log(f'REPEAT-STOP-FAILED {name}({pid}) {path}' + elapsed)
+            return
+        threading.Thread(target=self._chain_kill_and_rollback,
+                         args=(pid,name,path,born),daemon=True).start()
+        _log(f"[拦截-进程] 重复启动拦截 {name}({pid}) {path} 权限:0x{access:04x}")
+        _endpoint_log(f"REPEAT-BLOCK {name}({pid}) {path} acc=0x{access:04x}" + elapsed)
+        _record_interception('进程拦截(重复启动)', name, path, action='terminated', extra=f'PID:{pid} 权限:0x{access:04x}')
+        identity = (born>>32,born & 0xffffffff,ntpath.normcase(path)) if born else None
+        _record_behavior(pid, name, path, ppid, '重复启动拦截', f'权限:0x{access:04x}', instance=identity)
+        _notify("Threat Alert", "Threat Alert {}".format(name or 'Unknown.exe'),
+                pid=pid, name=name or 'Unknown.exe', path=path)
 
     def _stop_member(self, job):
         """Only a confirmed copy or a child of a verified, stopped instance reaches here."""
@@ -11824,11 +11952,12 @@ class RealtimeMonitor:
                             except Exception:
                                 _sec = None
                             if _sec:
-                                dest = _quarantine_file(fp, 'Suspicious Behavior')
+                                dest = _quarantine_file(fp, 'Suspicious Behavior', retro=False)
                                 if dest:
                                     _record_interception('攻击链文件隔离(端点研判)', fname, fp, threat_type='Suspicious Behavior',
                                                          confidence=int(_sec[1]), engine='Endpoint-Secondary',
                                                          action='quarantined', extra=_sec[0])
+                                    _notify_file_block(fp, action='quarantined')
                                     _log(f"[回滚-隔离(端点研判)] {fp}")
                             else:
                                 os.remove(fp)
@@ -11844,6 +11973,7 @@ class RealtimeMonitor:
             return
         self._stop_flag.clear()
         if self._native_ok:
+            self._previous_interval = start_monitor_scheduling()
             # Keep path/signature lookups and suspend deadlines off the snapshot reader.
             for index in range(6):
                 worker = threading.Thread(target=self._start_worker, daemon=True, name=f'ProcStart-{index}')
@@ -11882,6 +12012,8 @@ class RealtimeMonitor:
         # 退出前必须恢复所有挂起进程, 否则它们会被永久冻结(句柄随进程退出消失, 挂起状态不消失)
         self._resume_all_suspended()
         self._chain_pool.shutdown(wait=False)
+        stop_monitor_scheduling(getattr(self, '_previous_interval', None))
+        self._previous_interval = None
 
     # ===== PYAS 式挂起扫描 =====
     def _suspend_for_scan(self, pid, path, budget=0.20, *, born=0):
@@ -11898,6 +12030,9 @@ class RealtimeMonitor:
                 return not born or self._suspended[pid][3]==born
         box, done, cancel = {}, threading.Event(), {'v': False}
         def _do():
+            # The verdict can change while this thread waits for the interpreter.
+            if self._process_verdict(path) == 'block':
+                return done.set()
             h = _suspend_process_for_scan(pid,born)
             with self._suspended_lock:
                 if cancel['v'] or not h or self._stop_flag.is_set() or pid in self._suspended:
@@ -12002,129 +12137,51 @@ class RealtimeMonitor:
         return _SCAN_WORKER_POOL.scan(filepath,quick=quick,timeout=timeout,realtime=not bg)
 
     def _sensitive_op_loop(self):
-        _SENSITIVE_EXTS = {'.exe', '.dll', '.sys', '.ocx', '.scr', '.cpl', '.drv', '.msi', '.com', '.pif', '.tmp'}
         _DRIVER_EXTS = {'.sys', '.drv'}
         _drop_tracker = {}
         _drop_lock = threading.Lock()
         _last_scan_time = {}
-        _driver_asked = set()
-        # 落盘扫描Worker: 扫描请求入队, 最多16个并发(_scan_dropped_file单次可达30s, 防解压风暴打爆线程)
-        _drop_scan_queue = queue.Queue()
-        # 主进程 FileMonitor 按 _rm._drop_scan_queue 转交新落盘；必须是实例属性。
-        self._drop_scan_queue = _drop_scan_queue
-        _drop_scan_sem = threading.BoundedSemaphore(16)
+        _source_checked = OrderedDict()
+        # 线程数匹配后台引擎容量。排队不消耗扫描超时，实时通道始终保留。
+        _drop_scan_queue = self._drop_scan_queue
 
         def _drop_scan_worker():
             while not self._stop_flag.is_set():
                 try:
                     fp = _drop_scan_queue.get(timeout=0.5)
-                except Exception:
+                except queue.Empty:
                     continue
-                if fp is None:
-                    break
-                while not _drop_scan_sem.acquire(timeout=0.5):
-                    if self._stop_flag.is_set():
+                try:
+                    if fp is None:
                         return
-                def _task(f=fp):
-                    try:
-                        _scan_dropped_file(f)
-                    finally:
-                        _drop_scan_sem.release()
-                threading.Thread(target=_task, daemon=True).start()
-        threading.Thread(target=_drop_scan_worker, daemon=True, name='DropScanWorker').start()
+                    _scan_dropped_file(fp)
+                except Exception as exc:
+                    _log(f"[落盘扫描] 处理异常 {fp}: {exc}")
+                finally:
+                    _drop_scan_queue.task_done()
 
-        def _get_watch_dirs():
-            # 兼容列表不再触发目录枚举；新增事件直接进统一扫描队列。
-            # 全目录监控: 所有本地固定盘 + 可移动盘(U盘) 盘根 + 用户高危深目录。
-            # 轮询非递归(只扫第一层), 深层目录(TEMP/Desktop/Downloads)必须单独列出;
-            # file-monitor 对这些目录有降噪跳过名单(appdata\local\temp 等), 兜底轮询是它们唯一的第二道覆盖。
-            dirs = set()
-            try:
-                import ctypes as _ct
-                import string as _string
-                for drv in _string.ascii_uppercase:
-                    d = drv + ':\\'
-                    if os.path.exists(d) and os.path.isdir(d):
-                        try:
-                            dt = _ct.windll.kernel32.GetDriveTypeW(d)
-                            if dt == 3 or dt == 2:   # DRIVE_FIXED + DRIVE_REMOVABLE(所有本地/U盘盘符)
-                                dirs.add(d)
-                        except Exception:
-                            pass
-            except Exception:
-                pass
-            for env_key in ('TEMP', 'TMP', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'PROGRAMDATA'):
-                val = os.environ.get(env_key)
-                if val:
-                    dirs.add(os.path.normpath(val))
-            dirs.add(os.path.normpath(os.path.join(os.environ.get('USERPROFILE', ''), 'Desktop')))
-            dirs.add(os.path.normpath(os.path.join(os.environ.get('USERPROFILE', ''), 'Downloads')))
-            with self._terminated_lock:
-                for tp in list(self._terminated_paths):
-                    d = os.path.dirname(tp)
-                    if d:
-                        dirs.add(os.path.normpath(d))
-            result = []
-            for d in dirs:
-                # 已安装软件目录(AppData\Local\Programs / Program Files)不入监控:
-                # 那里是正规软件的文件, 扫描会误杀正规DLL/EXE(曾把LosstaSentry整个目录当释放扫)
-                dl = d.lower()
-                if '\\programs\\' in dl or 'program files' in dl:
-                    continue
-                if os.path.isdir(d):
-                    result.append(d)
-            return result
-        def _find_parent_process(filepath):
-            try:
-                if _is_root_dir_path(filepath):
-                    return None   # 盘根落盘(如 C:\pagefile.sys): 前缀归因无价值, 拒绝归因(曾误杀 pyw.exe)
-                file_dir = os.path.dirname(filepath).lower()
-                procs = self._enum_processes()
-                candidates = []
-                for pid, info in procs.items():
-                    if pid in (0, 4, self._self_pid):
-                        continue
-                    try:
-                        name, path, ppid = info
-                    except:
-                        continue
-                    if not path:
-                        continue
-                    pl = path.lower()
-                    if pl.startswith(file_dir) and not is_system_path(path):
-                        fname_lower = name.lower() if name else ''
-                        if fname_lower in {'explorer.exe', 'sihost.exe', 'taskhostw.exe', 'ctfmon.exe', 'dwm.exe'}:
-                            continue
-                        candidates.append((pid, name, path, ppid))
-                if candidates:
-                    candidates.sort(key=lambda x: x[0], reverse=True)
-                    return candidates[0]
-            except:
-                pass
-            return None
-        def _ask_driver_install(filepath):
-            fkey = filepath.lower()
-            if fkey in _driver_asked:
-                return 'log'
-            _driver_asked.add(fkey)
+        def _ask_driver_install(filepath, version):
             fname = os.path.basename(filepath)
             _drop_ledger_register(filepath)   # 释放台账: .sys 落盘也登记(归因后更新)
             # 先扫描判毒, 确认恶意才拦截/终止(用户指定: 扫描后确认恶意再拦, 不暂停不提前终止)
-            verdict, _vc, _vt = "CLEAN", 0, ""
+            verdict, _vc, _vt = "ERROR", 0, ""
             try:
-                if g_scanner:
+                cloud = _cloud_verdict(filepath)
+                if cloud:
+                    verdict, _vc, _vt = cloud
+                elif g_scanner:
                     verdict, _vc, _vt = g_scanner.scan_file(filepath)
-            except Exception:
-                verdict = "CLEAN"
-            if not verdict.startswith("MALICIOUS"):
-                # 干净/白名单: 不拦截不终止只留痕(pagefile.sys 类误报根治于此)
-                _log(f"[拦截-文件] 驱动落盘扫描 CLEAN 放行: {fname} ({filepath})")
+            except Exception as exc:
+                _log(f"[落盘扫描] 驱动扫描失败 {filepath}: {exc}")
+            if version and _drop_version(filepath) != version:
+                if os.path.isfile(filepath):
+                    _drop_scan_queue.put(filepath)
                 return 'log'
-            parent = _find_parent_process(filepath)
-            if parent:
-                _drop_ledger_register(filepath, parent[0], parent[1], parent[2])  # 台账归因更新
+            if not verdict.startswith("MALICIOUS"):
+                _log(f"[落盘扫描] 驱动落盘扫描 {verdict} {fname} ({filepath})")
+                return 'log'
             _log(f"[拦截-文件] 检测到恶意驱动文件释放: {fname} ({filepath}) [{_vt}]")
-            parent = _find_parent_process(filepath)
+            parent = _drop_ledger_dropper_of(filepath)
             parent_info = ''
             if parent:
                 ppid, pname, ppath, _ = parent
@@ -12132,7 +12189,7 @@ class RealtimeMonitor:
                 _record_behavior(ppid, pname, ppath, 0, '释放恶意驱动', filepath)
                 _edr_add_event(ppid, pname, ppath, 'driver_drop', 15,
                                'Dropped malicious driver: {}'.format(filepath))
-            _record_interception('敏感操作(驱动安装)', fname, filepath, threat_type='Driver Drop',
+            _record_interception('敏感操作(驱动安装)', fname, filepath, threat_type=_vt or 'Driver Drop',
                                  action='blocked', extra=f'恶意驱动已拦截 {parent_info}')
             _quar_ok = False
             dest = _quarantine_file(filepath, _vt or 'Driver Threat')
@@ -12150,7 +12207,7 @@ class RealtimeMonitor:
                     name=fname, path=filepath)
             if parent:
                 ppid, pname, ppath, _ = parent
-                _ok, _acc = self._terminate_process(ppid)
+                _ok, _acc = self._terminate_process(ppid, born=(parent[3][0] << 32) | parent[3][1])
                 if _ok:
                     _log(f"[拦截-进程] 终止恶意驱动释放进程: {pname}({ppid}) 权限:0x{_acc:04x}")
                 _queue_chain_report(ppid, pname, ppath,
@@ -12177,20 +12234,32 @@ class RealtimeMonitor:
                     return
                 if _in_infrasonic_dir(filepath):
                     return
-                if os.path.getsize(filepath) < 64:
-                    return
-            except:
+                # ADDED 可能发生在首次写入前。只在后台等待短暂的未就绪状态。
+                for attempt in range(4):
+                    try:
+                        if os.path.getsize(filepath) >= 64:
+                            break
+                    except PermissionError:
+                        pass
+                    if attempt == 3 or self._stop_flag.wait(0.025 * (attempt + 1)):
+                        return
+            except OSError:
                 return
             ext = os.path.splitext(filepath)[1].lower()
-            if ext in _DRIVER_EXTS:
-                _ask_driver_install(filepath)
-                return
             now = time.time()
+            version = _drop_version(filepath)
             with _drop_lock:
-                last = _last_scan_time.get(filepath, 0)
-                if now - last < 30:
+                key = os.path.normcase(filepath)
+                previous, last = _last_scan_time.get(key, (None, 0))
+                if version and previous == version and now - last < 30:
                     return
-                _last_scan_time[filepath] = now
+                _last_scan_time[key] = (version, now)
+                if len(_last_scan_time) > 4096:
+                    _last_scan_time.pop(next(iter(_last_scan_time)))
+            if ext in _DRIVER_EXTS:
+                _ask_driver_install(filepath, version)
+                return
+            with _drop_lock:
                 parent_dir = os.path.dirname(filepath)
                 _drop_tracker.setdefault(parent_dir, []).append(now)
                 _drop_tracker[parent_dir] = [t for t in _drop_tracker[parent_dir] if now - t < 10]
@@ -12203,29 +12272,44 @@ class RealtimeMonitor:
                     _scan_dropped_file._mass_log_ts[parent_dir] = now
             if drop_count >= 3:
                 fname = os.path.basename(filepath)
-                _log(f"[拦截-文件] 检测到批量文件释放: {parent_dir} 近10秒释放{drop_count}个可执行文件")
-                _record_interception('敏感操作(批量释放)', fname, filepath, threat_type='Mass Drop', action='blocked', extra=f'目录: {parent_dir} 10秒内释放{drop_count}个文件')
+                _log(f"[落盘扫描] 检测到批量文件释放: {parent_dir} 近10秒释放{drop_count}个可执行文件")
                 _record_behavior(0, fname, filepath, 0, '批量释放文件', f'{parent_dir} ({drop_count}个)')
-            parent = _find_parent_process(filepath)
-            # 释放台账登记(方案1+2): 无论判毒结果, 落盘 PE 均记录(归因尽力)
+            _drop_ledger_register(filepath)
+            # 先查目标，命中时不等待来源进程的机学扫描。保留本地 EICAR 快速判决。
+            early = None
+            try:
+                with open(filepath, 'rb') as _ef:
+                    if b'EICAR-STANDARD-ANTIVIRUS-TEST-FILE' in _ef.read(512):
+                        early = "MALICIOUS|EICAR", 100, "EICAR"
+                        _log("[拦截-文件] EICAR 测试特征命中: {}".format(os.path.basename(filepath)))
+            except OSError:
+                pass
+            if not early:
+                early = _cloud_verdict(filepath)
+            if version and _drop_version(filepath) != version:
+                if os.path.isfile(filepath):
+                    _drop_scan_queue.put(filepath)
+                return
+            parent = _drop_ledger_dropper_of(filepath)
             if parent:
-                _drop_ledger_register(filepath, parent[0], parent[1], parent[2])
-            else:
-                _drop_ledger_register(filepath)
-            if parent:
-                ppid, pname, ppath, _ = parent
-                _record_behavior(ppid, pname, ppath, 0, '文件落盘', f'释放: {filepath}')
-                _record_dropped_file(ppid, filepath)
-                # EDR 记分: DLL释放 +5, 其他落盘 +5; 白加黑行为判定(系统DLL副本) +15
-                _drop_ext = os.path.splitext(filepath)[1].lower()
-                _drop_is_proxy = (_drop_ext == '.dll' and _is_system_dll_replica(filepath))
-                _edr_add_event(ppid, pname, ppath,
-                               'dll_drop' if _drop_ext == '.dll' else 'file_op',
-                               15 if _drop_is_proxy else 5,
-                               '{}: {}'.format('System DLL replica drop (sideload staging)' if _drop_is_proxy else 'Dropped file', filepath))
+                ppid, pname, ppath, identity = parent
+                # 普通解包仅留痕。系统同名 DLL 是线索，单独出现不隔离。
+                if ext == '.dll' and _is_system_dll_replica(filepath):
+                    _edr_add_event(ppid, pname, ppath, 'dll_drop', 15,
+                                   f'System DLL replica drop: {filepath}', instance=identity)
                 try:
-                    pres, pconf, pvt = self._scan_file_subprocess(ppath, quick=True, timeout=15, bg=True)
-                    if pres.startswith("MALICIOUS"):
+                    with _drop_lock:
+                        check = not early and now - _source_checked.get(identity, 0) >= 30
+                        if check:
+                            _source_checked[identity] = now
+                            if len(_source_checked) > 1024:
+                                _source_checked.popitem(last=False)
+                    if check:
+                        pres, pconf, pvt = (_cloud_verdict(ppath) or
+                                            self._scan_file_subprocess(ppath, quick=True, timeout=15, bg=True))
+                    else:
+                        pres = ''
+                    if pres.startswith("MALICIOUS") and _drop_ledger_dropper_of(filepath) == parent:
                         _log(f"[拦截-文件] 释放源进程检测为恶意: {pname} [{pvt}] {pconf}%")
                         _record_interception('敏感操作(恶意源进程)', pname, ppath, threat_type=pvt, confidence=pconf, action='terminated', extra=f'PID:{ppid} 释放: {filepath}')
                         _edr_add_event(ppid, pname, ppath, 'mal_drop', 20,
@@ -12233,7 +12317,7 @@ class RealtimeMonitor:
                         # 终止释放源 + 整条行为链, 并回滚其全部落盘文件
                         _chain = []
                         try:
-                            _chain = self._terminate_chain(ppid, pname, ppath, full=True)
+                            _chain = self._terminate_chain(ppid, pname, ppath, full=True, expected=parent[3])
                         except Exception:
                             pass
                         if _chain:
@@ -12246,22 +12330,19 @@ class RealtimeMonitor:
                                           [('Dropped malicious file: {}'.format(os.path.basename(filepath)), 20),
                                            ('Dropper process malicious [{}]'.format(pvt), 15)],
                                           action='blocked')
-                        _quarantine_new_drop(filepath, pvt, enforce=True)
+                        outcome = _quarantine_new_drop(filepath, pvt, enforce=True)
+                        if outcome in ('quarantined', 'removed'):
+                            _notify_file_block(filepath, ppid, outcome)
                         return
                 except:
                     pass
             try:
-                # EICAR 标准测试特征预检(非PE, 模型不判): 命中即按恶意处置, 不进模型
-                res = conf = vt = None
-                try:
-                    with open(filepath, 'rb') as _ef:
-                        if b'EICAR-STANDARD-ANTIVIRUS-TEST-FILE' in _ef.read(512):
-                            res, conf, vt = "MALICIOUS|EICAR", 100, "EICAR"
-                            _log("[拦截-文件] EICAR 测试特征命中: {}".format(os.path.basename(filepath)))
-                except Exception:
-                    pass
-                if res is None:
-                    res, conf, vt = self._scan_file_subprocess(filepath, quick=False, timeout=30, bg=True)
+                res, conf, vt = early or self._scan_file_subprocess(filepath, quick=False, timeout=30, bg=True)
+                if version and _drop_version(filepath) != version:
+                    if os.path.isfile(filepath):
+                        _drop_scan_queue.put(filepath)
+                    return
+                parent = _drop_ledger_dropper_of(filepath)
                 if res.startswith("MALICIOUS"):
                     fname = os.path.basename(filepath)
                     _log(f"[拦截-文件] 释放文件检测为恶意: {fname} [{vt}] {conf}%")
@@ -12277,7 +12358,7 @@ class RealtimeMonitor:
                         _chain = []
                         if _kill_chain:
                             try:
-                                _chain = self._terminate_chain(ppid, pname, ppath, full=True)
+                                _chain = self._terminate_chain(ppid, pname, ppath, full=True, expected=parent[3])
                             except Exception:
                                 pass
                             if _chain:
@@ -12297,22 +12378,27 @@ class RealtimeMonitor:
                                           action='blocked')
                     _quarantine_new_drop(filepath, vt, enforce=True)
                 else:
-                    # 纵深防御: 引擎判白后端点仍独立研判
+                    if res == "ERROR":
+                        _endpoint_log(f"DROP-SCAN-ERROR {filepath} 引擎无结论，继续独立研判")
                     _sec = None
                     try:
                         _sec = self._endpoint_secondary_check(
-                            filepath, (parent[1] if parent else ''), (parent[0] if parent else 0), 0)
+                            filepath, os.path.basename(filepath), 0, 0)
                     except Exception:
                         _sec = None
+                    if version and _drop_version(filepath) != version:
+                        if os.path.isfile(filepath):
+                            _drop_scan_queue.put(filepath)
+                        return
                     if _sec:
                         fname = os.path.basename(filepath)
-                        _log(f"[拦截-文件] 引擎判白但端点研判拦截释放文件: {fname} {_sec[1]}分")
+                        _log(f"[拦截-文件] 引擎结果={res} 端点研判拦截释放文件: {fname} {_sec[1]}分")
                         _record_interception('敏感操作(端点二次研判)', fname, filepath, threat_type='Suspicious Behavior',
                                              confidence=int(_sec[1]), engine='Endpoint-Secondary',
                                              action='blocked', extra=_sec[0])
                         if parent:
                             _record_behavior(parent[0], parent[1], parent[2], 0, '端点研判拦截落盘', f'{fname} 评分{_sec[1]}')
-                        _qsec = _quarantine_new_drop(filepath, 'Endpoint-Secondary: {}'.format(_sec[0]), enforce=True)
+                        _qsec = _quarantine_new_drop(filepath, 'Endpoint-Secondary: {}'.format(_sec[0]), enforce=True, retro=False)
                         if _qsec == 'quarantined':
                             _queue_chain_report(parent[0] if parent else 0,
                                               parent[1] if parent else fname,
@@ -12320,17 +12406,26 @@ class RealtimeMonitor:
                                               [('Dropped file flagged by endpoint-secondary: {} ({})'.format(fname, _sec[0]), 10),
                                                ('File quarantined', 0)],
                                               action='quarantined')
-            except:
-                pass
+            except Exception as exc:
+                _endpoint_log(f"DROP-SCAN-ERROR {filepath} {exc}")
 
-    def _process_timing(self, pid, observed, snapshot_ms):
-        born = self._known_births.get(pid)
+        # 所有闭包均已定义，启动时已入队的事件也可安全处理。
+        for index in range(_SCAN_WORKER_POOL.background_count):
+            worker = threading.Thread(target=_drop_scan_worker, daemon=True, name=f'DropScan-{index}')
+            worker.start()
+            self._threads.append(worker)
+
+    def _process_timing(self, pid, observed, snapshot_ms, born, entered, resolved, ready):
+        finished = time.monotonic()
         age = max(0, (time.time_ns()//100 + 116444736000000000 - born)//10000) if born else -1
         return (f' age_ms={age} snapshot_ms={snapshot_ms:.1f}'
-                f' after_snapshot_ms={(time.monotonic()-observed)*1000:.1f}')
+                f' after_snapshot_ms={(finished-observed)*1000:.1f}'
+                f' queue_ms={(entered-observed)*1000:.1f} path_ms={(resolved-entered)*1000:.1f}'
+                f' checks_ms={(ready-resolved)*1000:.1f} action_ms={(finished-ready)*1000:.1f}')
 
     def _process_loop(self):
         heartbeat = time.monotonic()
+        burst_until = 0.0
         while not self._stop_flag.is_set():
             started = time.monotonic()
             if started-heartbeat > 60:
@@ -12346,9 +12441,15 @@ class RealtimeMonitor:
                 snapshot_ms = (observed-started)*1000
                 new_pids = self._process_delta(current)
                 if new_pids:
+                    burst_until = observed + 0.4
                     with self._terminated_lock:
-                        repeats = {ntpath.basename(p) for p in self._terminated_paths}
-                    for pid in new_pids:
+                        blocked = tuple(self._terminated_paths)
+                    with _g_threat_tags_lock:
+                        tagged = tuple(_g_threat_tags)
+                    repeats = {ntpath.basename(p) for p in blocked + tagged}
+                    # Workers may be idle and pick up the first submission immediately.
+                    # Order the batch as well as the queue; names never authorize a stop.
+                    for pid in sorted(new_pids, key=lambda p: current[p][0].lower() not in repeats):
                         if pid in (0,self._self_pid):
                             continue
                         info = current[pid]
@@ -12368,7 +12469,11 @@ class RealtimeMonitor:
                                   f'new={len(new_pids)} snapshot_ms={snapshot_ms:.1f} pass_ms={elapsed*1000:.1f}')
             except Exception:
                 _log("[进程循环] 异常: {}".format(traceback.format_exc()[-400:]))
-            self._stop_flag.wait(0.015)
+            # Count the snapshot in the period. Use a short burst for child processes,
+            # and always yield even when a snapshot overran its budget.
+            period = .006 if started < burst_until else .012
+            if not self._stop_flag.is_set():
+                time.sleep(max(.001, period - (time.monotonic() - started)))
 
     def _start_worker(self):
         while not self._stop_flag.is_set():
@@ -12384,7 +12489,7 @@ class RealtimeMonitor:
                 self._start_queue.task_done()
 
     def _process_start(self, priority, observed, pid, info, ppinfo, born, snapshot_ms, only):
-        queue_time = f' queue_ms={(time.monotonic()-observed)*1000:.1f}'
+        entered = time.monotonic()
         name,path,ppid = info
         if not only and self._is_sandbox_pid(pid):
             return
@@ -12398,6 +12503,7 @@ class RealtimeMonitor:
             self._stop_flag.wait(.015)
         if self._stop_flag.is_set() or pid not in self._known_pids:
             return
+        resolved = time.monotonic()
         identity = (born>>32,born & 0xffffffff,ntpath.normcase(path)) if born and path else None
         if only or g_settings.get("DefenseMode",False):
             path = path or name
@@ -12423,47 +12529,27 @@ class RealtimeMonitor:
                 with self._terminated_lock:
                     self._terminated_paths.pop(path.lower(), None)
                 return
-            if _record_behavior(pid,name,path,ppid,'进程启动',f'路径: {path}',observed=identity) is False:
+            def note_start():
+                return _record_behavior(pid,name,path,ppid,'进程启动',f'路径: {path}',observed=identity) is not False
+
+            def timing_for(ready):
+                return self._process_timing(pid,observed,snapshot_ms,born,entered,resolved,ready)
+
+            verdict = self._process_verdict(path)
+            if verdict == 'pending':
+                note_start()
                 return
-            with self._terminated_lock:
-                is_zombie = path.lower() in self._terminated_paths
-                _inflight = (time.time() - self._scan_inflight.get(path.lower(), 0)) < 180
-                _is_virtualized = path.lower() in self._virtualized_paths
-            if _is_virtualized:
-                # 虚拟化路径兜底豁免 (正常在上面已 continue; 这里防竞态:
-                # 标记与豁免判断之间路径刚被加入 virtualized)。
-                with self._terminated_lock:
-                    self._terminated_paths.pop(path.lower(), None)
+            if verdict == 'block':
+                self._stop_repeat(pid,name,path,ppid,born,note_start=note_start,timing=timing_for)
                 return
-            if is_zombie and (self._is_self_product(name, path) or self._is_user_allowed(path)):
-                # 自家组件/用户放行的程序曾被误标记:解除拦截标记,不击杀
-                with self._terminated_lock:
-                    self._terminated_paths.pop(path.lower(), None)
-            elif is_zombie and _inflight:
-                # 引擎判决进行中: 不预杀同胞实例(判恶->看门狗接管, 判白->解除标记), 拦截权在判决
-                pass
-            elif is_zombie and is_system_path(path):
-                # 系统目录工具(netsh/reg等)永不重复击杀, 清除历史误标记 (乱杀修复)
-                with self._terminated_lock:
-                    self._terminated_paths.pop(path.lower(), None)
-            elif is_zombie:
-                _z_ok, _z_access = self._terminate_process(pid,born=born)
-                timing = self._process_timing(pid,observed,snapshot_ms) + queue_time
-                if _z_ok:
-                    threading.Thread(target=self._chain_kill_and_rollback,
-                                     args=(pid,name,path,born),daemon=True).start()
-                    _log(f"[拦截-进程] 恶意程序拦截 {name}({pid}) {path} 权限：0x{_z_access:04x}")
-                    _endpoint_log("REPEAT-BLOCK {}({}) {} acc=0x{:04x}".format(name, pid, path, _z_access) + timing)
-                    _record_interception('进程拦截(重复启动)', name, path, action='terminated', extra=f'PID:{pid} 权限:0x{_z_access:04x}')
-                    _record_behavior(pid, name, path, ppid, '重复启动拦截', f'权限:0x{_z_access:04x}')
-                    # 重复拦截通知: Threat Block {exe}
-                    _notify("Threat Alert", "Threat Alert {}".format(name or 'Unknown.exe'),
-                            pid=pid, name=name or 'Unknown.exe', path=path)
             else:
                 _fname_lower = name.lower()
                 _ext = os.path.splitext(path)[1].lower()
                 _is_cmd_proc = _fname_lower in self._CMDLINE_SCRIPT_NAMES or _ext in self._CMDLINE_SCRIPT_EXTS
                 _is_dangerous_exe = _fname_lower in self._DANGEROUS_EXE_NAMES
+                defer_start = bool(born) and not (_is_cmd_proc or _is_dangerous_exe)
+                if not defer_start and not note_start():
+                    return
                 if _is_cmd_proc or _is_dangerous_exe:
                     _ppname = ''
                     _ppinfo = ppinfo
@@ -12554,8 +12640,27 @@ class RealtimeMonitor:
                 # Worker 扫描判白则恢复运行, 判恶才终止; 挂起失败回退立即击杀。
                 # 日志保留(UIdebug/Endpointlog), 只去掉 UI 拦截记录/通知。
                 if self._fast_kill_allowed(name, path, ppid):
-                    if not _is_threat_tagged(path) and self._suspend_for_scan(pid,path,born=born):
-                        timing = self._process_timing(pid,observed,snapshot_ms) + queue_time
+                    ready = time.monotonic()
+                    held = (self._process_verdict(path) != 'block' and
+                            self._suspend_for_scan(pid,path,born=born))
+                    if self._process_verdict(path) == 'block':
+                        try:
+                            self._stop_repeat(pid,name,path,ppid,born,
+                                              note_start=note_start if defer_start else None,timing=timing_for)
+                        finally:
+                            if held:
+                                self._release_suspended(pid, born=born)
+                        return
+                    if held:
+                        timing = timing_for(ready)
+                        if defer_start:
+                            try:
+                                if not note_start():
+                                    self._release_suspended(pid, born=born)
+                                    return
+                            except Exception:
+                                self._release_suspended(pid, born=born)
+                                raise
                         # 已知静态特征(EICAR 无害测试串): 不等扫描队列, 同一轮直接
                         # 终止"仍处于挂起状态"的进程, 绝不先恢复再拦。
                         try:
@@ -12564,8 +12669,8 @@ class RealtimeMonitor:
                             if _hit_eicar:
                                 with self._suspended_lock:
                                     self._no_resume.add(pid)
-                                _ok2, _acc2 = self._terminate_process(pid,born=born)
                                 self._mark_terminated_path(path.lower())
+                                _ok2, _acc2 = self._terminate_process(pid,born=born)
                                 _endpoint_log('SUSPEND-EICAR-BLOCK {}({}) {} killed={} acc=0x{:04x}'.format(
                                     name, pid, path, 1 if _ok2 else 0, _acc2))
                                 _log(f"[拦截-进程] EICAR 静态命中, 直接终止挂起进程 {name}({pid})")
@@ -12585,6 +12690,8 @@ class RealtimeMonitor:
                         if _fk:
                             _log(f"[拦截-进程] 快速拦截 {name}({pid}) {path} 权限:0x{_fa:04x}")
                 # Only Defense 保留进程拓扑与行为采集；入口统一跳过映像扫描。
+                if defer_start and not note_start():
+                    return
                 self._spawn_queue.put((pid, name, path, ppid, ppinfo, born))
 
     def _copy_guard(self, pid, path, ppid, snapshot=None):
@@ -12728,8 +12835,7 @@ class RealtimeMonitor:
                     if not path or not _is_threat_tagged(path):
                         continue
                     np = os.path.normcase(os.path.normpath(path))
-                    if np in _g_tag_exempt:
-                        # Remove Tag 会话豁免: 不再击杀
+                    if self._repeat_exempt(nm, path):
                         continue
                     if _is_sandboxie_critical(path):
                         # 双保险: 即使历史误打了标签, 沙箱基础设施也绝不进入循环击杀
@@ -12812,7 +12918,8 @@ class RealtimeMonitor:
                                    'Installer from suspicious dir: {}'.format(msi_path))
             except Exception:
                 pass
-            res, conf, vt = self._scan_file_subprocess(msi_path, quick=False, timeout=45, bg=True)
+            res, conf, vt = (_cloud_verdict(msi_path) or
+                             self._scan_file_subprocess(msi_path, quick=False, timeout=45, bg=True))
             if res.startswith("MALICIOUS"):
                 _log(f"[拦截-MSI] 恶意MSI安装已终止: {msi_path} [{vt}] {conf}%")
                 _scan_log(f"[拦截-MSI] {msi_path} [{vt}] {conf}%")
@@ -12904,25 +13011,8 @@ class RealtimeMonitor:
                 return
             now = time.time()
             # 扫描判恶已拦截的路径再次启动: 直接击杀 + Threat Block 通知, 不再重复扫描流程
-            with self._terminated_lock:
-                _rep_blocked = path.lower() in self._terminated_paths
-            if _rep_blocked and is_system_path(path):
-                # 系统目录工具从不重复击杀, 清除历史误标记 (乱杀修复)
-                with self._terminated_lock:
-                    self._terminated_paths.pop(path.lower(), None)
-                _rep_blocked = False
-            if _rep_blocked:
-                if self._is_suspended(pid,born):
-                    with self._suspended_lock:
-                        self._no_resume.add(pid)   # 已知恶意: 终止失败也不许恢复
-                _ok, _acc = self._terminate_process(pid,born=born)
-                if _ok:
-                    _log(f"[拦截-进程] 重复启动拦截 {name}({pid}) {path}")
-                    _endpoint_log("REPEAT-BLOCK {}({}) {} acc=0x{:04x}".format(name, pid, path, _acc))
-                    _record_interception('进程拦截(重复启动)', name, path, action='terminated', extra=f'PID:{pid} 权限:0x{_acc:04x}')
-                    _record_behavior(pid, name, path, ppid, '重复启动拦截', f'权限:0x{_acc:04x}')
-                    _notify("Threat Alert", "Threat Alert {}".format(name or 'Unknown.exe'),
-                            pid=pid, name=name or 'Unknown.exe', path=path)
+            if self._process_verdict(path) == 'block':
+                self._stop_repeat(pid,name,path,ppid,born)
                 return
             with self._dedup_lock:
                 last = self._recent_scanned.get(path, 0)
@@ -13015,20 +13105,26 @@ class RealtimeMonitor:
             _scanned_suspended = False
             _is_sus = self._is_suspended(pid,born)
             if (self._pid_alive(pid) and not _is_sus
-                    and g_settings.get('suspend_scan', True) and not _is_threat_tagged(path)):
+                    and g_settings.get('suspend_scan', True) and self._process_verdict(path) != 'block'):
                 # 非快速拦截路径进来的(WMI/EDR/其它调用方): 这里补挂起。
-                # 已打威胁标签=已判恶, 不再冻结样本等扫描, 直接走下方终止。
                 _is_sus = self._suspend_for_scan(pid,path,born=born)
+            if self._process_verdict(path) == 'block':
+                self._stop_repeat(pid,name,path,ppid,born)
+                return
             if _is_sus:
                 _s_done = threading.Event()
-                _s_box = {}
+                with self._suspended_lock:
+                    item = self._suspended.get(pid)
+                    if not item or (born and item[3] != born):
+                        return
+                    _s_box = {'deadline': item[1] + 28}
                 # 直接在本 Worker 线程启动扫描: 原来经 _gui_queue 排队, GUI 一忙
                 # 判决回调就迟迟不执行, 被挂起的进程会被冻结到 120s 超时。
                 try:
                     self._parent._show_scan_dialog(pid, name, path, self, _s_done, _s_box)
                 except Exception:
                     _s_done.set()
-                _s_done.wait(timeout=30)
+                _s_done.wait(timeout=max(0, _s_box['deadline'] + 2 - time.monotonic()))
                 _s_act = str(_s_box.get('action', ''))
                 if _s_act=='stopped' or self._chain_stopped(pid,path):
                     return
@@ -13114,11 +13210,11 @@ class RealtimeMonitor:
             except Exception:
                 pass
             path_lower = path.lower()
-            # 修复: 遗留set的.add()在OrderedDict下抛AttributeError, 杀死处理线程,
-            # 导致终止整链后的Process Scan弹窗/引擎扫描流程永不执行
-            self._mark_terminated_path(path_lower)
-            with self._terminated_lock:
-                self._scan_inflight[path_lower] = time.time()
+            # A pending fallback scan is not a verdict. Suspended blocks are already
+            # published before termination and must never become pending again.
+            if not _scanned_suspended:
+                with self._terminated_lock:
+                    self._scan_inflight[path_lower] = time.monotonic()
             stop_watchdog = threading.Event()
             _wd_killed = set()
             def _watchdog():
@@ -13168,11 +13264,14 @@ class RealtimeMonitor:
                 # 挂起研判已经判恶并终止过, 不重复扫描、不重启
                 stop_watchdog.set()
                 action = 'block'
-            with self._terminated_lock:
-                self._scan_inflight.pop(path_lower, None)
-            if action == 'allow':
+            if not _scanned_suspended:
+                if action != 'allow':
+                    self._mark_terminated_path(path_lower)
                 with self._terminated_lock:
-                    self._terminated_paths.pop(path_lower, None)
+                    self._scan_inflight.pop(path_lower, None)
+            if action == 'allow':
+                if self._process_verdict(path) == 'block':
+                    return  # A concurrent verdict supersedes this earlier clean scan.
                 # Static approval covers this launch, not subsequent behavior.
                 _log(f"[拦截-进程] 扫描无威胁已放行: {name} {path}")
                 # 放行 = 重新启动该进程(先解除拦截标记再重启, 避免看门狗竞态)
@@ -13495,20 +13594,18 @@ class BehaviorEDR:
         if ext == '.sys' and in_suspicious_dir:
             score += 30
             reasons.append("驱动文件落于可疑目录")
-        if fname_lower.endswith('.dll') and in_suspicious_dir:
-            score += 15
-            reasons.append("DLL落于可疑目录")
+        # DLL 的临时目录已在 (a) 计分，侧载需要独立的加载或行为证据。
 
         # (f) 可疑API链(PE导入) - 仅对PE文件
         if ext in ('.exe', '.dll', '.sys', '.scr', '.ocx', '.com'):
             try:
-                pe_info = _parse_pe_all(path)
+                pe_info = _parse_pe_all(path, scoring=True)
                 apis = set(pe_info.get('apis', []) or [])
                 apis_lower = {a.lower() for a in apis}
                 if apis:
                     for chain_name, chain_apis, weight in EDR_API_CHAINS:
                         chain_lower = {a.lower() for a in chain_apis}
-                        if chain_lower.issubset(apis_lower):
+                        if chain_lower and chain_lower.issubset(apis_lower):
                             score += weight
                             reasons.append(f"可疑API链({chain_name})")
                             break  # 只计最重的一条链
@@ -13516,7 +13613,8 @@ class BehaviorEDR:
                     sections = pe_info.get('sections', []) or []
                     for (sname, sentropy, ssize, schar) in sections:
                         try:
-                            if sentropy > 7.2 and ssize > 4096:
+                            # 压缩资源/本地化数据的高熵很常见，只有可执行段参与加壳评分。
+                            if schar & 0x20000000 and sentropy > 7.2 and ssize > 4096:
                                 score += 15
                                 reasons.append(f"高熵加壳段({sname})")
                                 break
@@ -15225,8 +15323,19 @@ class SevenEndPointWindow(QWidget):
         扫描前不再发 Process Scan 预通知(用户要求: 扫描前不通知, 只报扫描结果)。"""
         self._scan_dialog_active = True
         try:
+            def already_blocked():
+                # Another worker may have confirmed the path while this job waited.
+                if monitor._process_verdict(path) != 'block':
+                    return False
+                self._scan_dialog_active = False
+                result_box.update(resume=False, action='block')
+                done_event.set()
+                return True
+
             def _work():
-                _t0 = time.time()
+                if already_blocked():
+                    return
+                _t0 = time.monotonic()
                 res, conf, vt = "ERROR", 0, ""
                 try:
                     # EICAR 标准测试特征静态预检(完全无害的行业标准测试串):
@@ -15237,25 +15346,41 @@ class SevenEndPointWindow(QWidget):
                             _log("[挂起研判] EICAR 测试特征命中: {}".format(os.path.basename(path)))
                 except Exception:
                     pass
-                _t_eicar = time.time()
-                if res == "ERROR":
+                _t_eicar = time.monotonic()
+                deadline = result_box.get('deadline', _t0 + 28)
+                # Count queue time from the actual suspension. Leave time for local fallback.
+                cloud_budget = min(3, max(0, deadline - _t_eicar - 2))
+                if already_blocked():
+                    return
+                cloud = (_cloud_verdict(path, realtime=True, timeout=cloud_budget)
+                         if res == "ERROR" and cloud_budget > 0 else None)
+                _t_cloud = time.monotonic()
+                if already_blocked():
+                    return
+                if cloud:
+                    res, conf, vt = cloud
+                elif res == "ERROR":
                     try:
-                        # Keep the engine deadline inside the 30 s suspension watchdog.
-                        res, conf, vt = monitor._scan_file_subprocess(path, quick=False, timeout=28)
+                        # The network wait is part of the original 28 s budget.
+                        remaining = deadline - _t_cloud
+                        if remaining > 0 and not monitor._chain_stopped(pid, path):
+                            res, conf, vt = monitor._scan_file_subprocess(path, quick=False, timeout=remaining)
                     except Exception:
                         pass
-                _t_scan = time.time()
+                _t_scan = time.monotonic()
                 try:
                     # 挂起窗口分段计时: 定位"挂起慢"到底慢在引擎还是端点二次研判
-                    _endpoint_log('SUSPEND-TIMING {}({}) eicar={:.2f}s engine={:.2f}s verdict={}'.format(
+                    _endpoint_log('SUSPEND-TIMING {}({}) eicar={:.2f}s cloud={:.2f}s engine={:.2f}s verdict={}'.format(
                         os.path.basename(path or '') or name, pid,
-                        _t_eicar - _t0, _t_scan - _t_eicar, str(res)[:24]))
+                        _t_eicar - _t0, _t_cloud - _t_eicar, _t_scan - _t_cloud, str(res)[:40]))
                 except Exception:
                     pass
 
                 def _finish():
                     try:
                         self._scan_dialog_active = False
+                        if already_blocked():
+                            return
                         if monitor._chain_stopped(pid,path):
                             result_box.update(resume=False,action='stopped')
                             done_event.set()
@@ -15373,7 +15498,7 @@ class SevenEndPointWindow(QWidget):
                             try:
                                 _notify("Threat Alert", "Threat Alert {}".format(name))
                                 _record_interception('实时扫描拦截', name, path, threat_type=vt or 'Suspicious',
-                                                     action='blocked', extra=vt or res)
+                                                     action='blocked', extra='PID:{} {}'.format(pid, vt or res))
                                 _queue_chain_report(pid, name or 'Unknown.exe', path or '',
                                                   [('Engine verdict: {} ({}%)'.format(vt or res, conf), 20)],
                                                   action='blocked')
@@ -15745,7 +15870,7 @@ def _drv_consume_event(evt):
         detail = '{} {} · rule {} {} · {} · obj {}'.format(
             behavior, evt.get('behavior_name') or '-', evt.get('rule_id') or '-',
             evt.get('rule_class') or '-', action, evt.get('object_path') or '-')
-        scored = threat and 0 < pid <= 0xFFFFFFFF
+        scored = threat and 0 < pid < 0xFFFFFFFF
         score = EDR_EVENT_POINTS['driver_behavior'] if scored else evt.get('score') or 0
         if threat or is_block:
             _event_offer(pid, path, 'Kernel-' + str(behavior), detail)
@@ -15757,6 +15882,12 @@ def _drv_consume_event(evt):
             _g_drv_status['events'] += 1
             if is_block:
                 _g_drv_status['blocks'] += 1
+        if threat and is_block:
+            target = str(evt.get('object_path') or '')
+            if (str(evt.get('category') or '').lower() == 'file'
+                    or str(behavior).lower().startswith('file')
+                    or (ntpath.isabs(target) and target.lower().endswith(_EXEC_EXTS_G))):
+                _notify_file_block(target, pid)
         if scored:
             _edr_add_event(pid, name, path, 'driver_behavior', detail=detail)
     except Exception as e:
@@ -15994,22 +16125,7 @@ def _start_behavior_driver_locked(respawn):
         if not os.path.isfile(DRV_AGENT_EXE) or not os.path.isfile(DRV_SYS_PATH):
             _log('[驱动] BehaviorDriver 组件缺失 ({}), 内核驱动防护未启用'.format(BEHAVIOR_DRIVER_DIR))
             return
-        # --- 清场: 杀掉所有残留 worker(自家组件, 安全) ---
-        try:
-            subprocess.run(['taskkill', '/f', '/im', 'SevenDriverAgent.exe'],
-                           capture_output=True, timeout=6, creationflags=0x08000000)
-        except Exception:
-            pass
-        # 残留 worker 未死 => 它占着驱动句柄, 驱动会卡在 STOP_PENDING; 明确告知一次
-        try:
-            tr = subprocess.run(['tasklist', '/fi', 'IMAGENAME eq SevenDriverAgent.exe', '/nh'],
-                                capture_output=True, timeout=6, creationflags=0x08000000)
-            tout = (tr.stdout or b'').decode('gbk', 'ignore')
-            if 'SevenDriverAgent' in tout and not getattr(behavior_driver_start, '_leftover_warned', False):
-                behavior_driver_start._leftover_warned = True
-                _log('[驱动] 仍有残留 SevenDriverAgent.exe 占用驱动，等待释放')
-        except Exception:
-            pass
+        # 外层已检查本实例持有的 worker。不要按进程名清场，避免误杀和自防冲突。
         # 已安装的同路径驱动直接复用，状态未稳定时交由守护线程重试。
         with _g_drv_lock:
             _g_drv_status['installed'] = True
@@ -16213,6 +16329,7 @@ def main():
     app.setWindowIcon(app_icon())
     app.setQuitOnLastWindowClosed(False)
     _load_settings_json()
+    _init_sevencloud()
     _load_monitor_mode()   # 默认全事件流(WMI+PEB 与 ETW 同时启用)
     _apply_autostart(bool(g_settings.get('autostart_enabled', False)))
     window = SevenEndPointWindow()
@@ -16460,7 +16577,7 @@ def _run_file_monitor_mode():
             ('{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}',),   # Desktop
             ('{FDD39AD0-238F-46AF-ADB4-6C85480369C7}',),   # Documents
             ('{374DE290-123F-4565-9164-39C4925E467B}',),   # Downloads
-            ('{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}',),   # Videos
+            ('{18989B1D-99B5-455B-841C-AB7C74E4DDFC}',),   # Videos
             ('{33E28130-4E1E-4676-835A-98395C3BC3BB}',),   # Pictures
             ('{4BD8D571-6D19-48D3-BE97-422220080E43}',),   # Music
         )
@@ -16631,7 +16748,7 @@ def _run_file_monitor_mode():
             return False   # 解析异常按不计入处理(防误报优先)
 
     # ---- 新落盘处置(全盘, 只管新文件不扫存量) ----
-    _DROP_SCAN_EXTS = {'.exe', '.dll', '.sys', '.drv', '.scr', '.com', '.ocx', '.cpl', '.msi'}
+    _DROP_SCAN_EXTS = frozenset(_DROP_PE_EXTS)
     _stdout_lock = threading.Lock()
     _drop_sent = {}
     _drop_sent_lock = threading.Lock()
@@ -16647,7 +16764,7 @@ def _run_file_monitor_mode():
     def _drop_msg_dedup(key):
         now = time.time()
         with _drop_sent_lock:
-            if now - _drop_sent.get(key, 0) < 600:
+            if now - _drop_sent.get(key, 0) < 0.15:
                 return False
             _drop_sent[key] = now
             if len(_drop_sent) > 4000:
@@ -16656,45 +16773,14 @@ def _run_file_monitor_mode():
             return True
 
     def _monitor_new_drop(path):
-        """新落盘处置(全盘): 可执行/脚本 -> 转交主进程引擎扫描(既有Worker管线,不占主防资源);
-        DLL -> 全部上报主进程做行为判定(与System32/SysWOW64同名系统DLL重复=侧载副本拦截,
-        非名单制); 普通DLL由主进程转引擎扫描。"""
+        """目录通知只有路径，不附带写入者。所有 PE 都送检，包括系统同名 DLL。"""
         try:
-            # 方案1+2: 释放归因推送 -> 主进程释放台账 + dropper 计分
-            # 归因来源优先级: state(方案1同步归因) -> RM即时反查一次(此刻句柄可能仍开)
-            try:
-                with state_lock:
-                    _attr_pid = int(state.get("proc_pid") or 0)
-                    _attr_name = str(state.get("proc_name") or '')
-                    _attr_ppath = str(state.get("proc_path") or '')
-                if not _attr_pid:
-                    for pid, pname, ppath in _find_proc_using_file(path):
-                        if pid != os.getpid() and ppath and not is_system_path(ppath):
-                            _attr_pid, _attr_name, _attr_ppath = pid, pname, ppath
-                            break
-                _send_worker_msg({"type": "drop_attribution", "path": path,
-                                  "pid": _attr_pid, "name": _attr_name, "ppath": _attr_ppath})
-            except Exception:
-                pass
-            _dbg = os.environ.get('_SEP_DBG')
             ext = os.path.splitext(path)[1].lower()
-            if _dbg:
-                sys.stderr.write("[file-monitor] new-drop: {} (ext={})\n".format(path, ext))
-                sys.stderr.flush()
-            if ext == '.dll':
-                if not is_system_path(path) and _drop_msg_dedup(path.lower()):
-                    if _dbg:
-                        sys.stderr.write("[file-monitor] DLL-DROP push: {}\n".format(path))
-                        sys.stderr.flush()
-                    _send_worker_msg({"type": "dll_drop", "path": path})
+            if ext not in _DROP_SCAN_EXTS or (ext == '.dll' and is_system_path(path)):
                 return
-            if ext in _DROP_SCAN_EXTS and _drop_msg_dedup(path.lower()):
-                if _dbg:
-                    sys.stderr.write("[file-monitor] DROP-SCAN push: {}\n".format(path))
-                    sys.stderr.flush()
-                _send_worker_msg({"type": "drop_scan", "path": path})
-                return
-        except Exception:
+            if _drop_msg_dedup((path.lower(), _drop_version(path))):
+                _send_worker_msg({"type": "dll_drop" if ext == '.dll' else "drop_scan", "path": path})
+        except OSError:
             pass
 
     notify_filter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE
@@ -16703,11 +16789,9 @@ def _run_file_monitor_mode():
     state_lock = threading.Lock()
     state = {"count": 0, "creates": 0, "deletes": 0, "modifies": 0, "renames": 0,
              "files": [], "ops": [], "window_start": time.time(), "last_alert": 0.0,
-             "suspended_pids": set(), "backup_map": {}, "backup_done": set(),
-             "backup_mem": {},   # path -> (备份时间, zlib压缩字节): 备份存程序内存, 不落盘
-             "proc_name": "", "proc_pid": 0, "proc_path": "",
+             "suspended_pids": {}, "backup_bytes": 0,
+             "backup_mem": OrderedDict(),   # path -> (备份时间, zlib压缩字节): 备份存程序内存, 不落盘
              "modify_times": [], "modify_burst": False, "modify_burst_ts": 0.0,
-             "backup_refresh_time": 0.0,
              "modify_paths": {}, "rename_paths": {}, "delete_paths": {},
              "ransom_ops": [], "ransom_times": [],   # 勒索台账: 勒索目标类操作独立累积,
                                                      # 计分快照重置不清除, 仅拦截后清账
@@ -16738,153 +16822,98 @@ def _run_file_monitor_mode():
                 paths = (ctypes.c_wchar_p * 1)(filepath)
                 if rstrtmgr.RmRegisterResources(session_handle, 1, paths, 0, None, 0, None) != 0:
                     return []
+                needed = wintypes.UINT(0)
                 proc_count = wintypes.UINT(0)
                 reason = wintypes.DWORD(0)
-                rstrtmgr.RmGetList(session_handle, ctypes.byref(proc_count), ctypes.byref(proc_count), None, ctypes.byref(reason))
-                if proc_count.value == 0:
+                rstrtmgr.RmGetList(session_handle, ctypes.byref(needed), ctypes.byref(proc_count), None, ctypes.byref(reason))
+                if not 0 < needed.value <= 256:
                     return []
+                proc_count.value = needed.value
                 proc_infos = (_RM_PROCESS_INFO * proc_count.value)()
-                if rstrtmgr.RmGetList(session_handle, ctypes.byref(proc_count), ctypes.byref(proc_count), proc_infos, ctypes.byref(reason)) != 0:
+                if rstrtmgr.RmGetList(session_handle, ctypes.byref(needed), ctypes.byref(proc_count), proc_infos, ctypes.byref(reason)) != 0:
                     return []
                 result = []
                 for i in range(proc_count.value):
                     pid = proc_infos[i].Process.dwProcessId
-                    name = proc_infos[i].strAppName
-                    path = ""
-                    h = k32.OpenProcess(0x1000 | 0x0400, False, pid)
-                    if h:
-                        buf = ctypes.create_unicode_buffer(260)
-                        size = wintypes.DWORD(260)
-                        if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
-                            path = buf.value
-                        k32.CloseHandle(h)
-                    result.append((pid, name, path))
+                    started = proc_infos[i].Process.ProcessStartTime
+                    born = started.dwHighDateTime << 32 | started.dwLowDateTime
+                    if not born or pid <= 4 or pid == os.getpid():
+                        continue
+                    identity = _SevenAgentHost._silvox_identity(pid)
+                    if identity and (identity[0] << 32 | identity[1]) == born:
+                        result.append((pid, ntpath.basename(identity[2]), identity[2], born))
                 return result
             finally:
                 rstrtmgr.RmEndSession(session_handle)
         except Exception:
             return []
 
-    TH32CS_SNAPPROCESS = 0x00000002
-    class _PROCESSENTRY32W(ctypes.Structure):
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
-                    ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.POINTER(ctypes.c_ulong)),
-                    ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
-                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long),
-                    ("dwFlags", wintypes.DWORD), ("szExeFile", wintypes.WCHAR * 260)]
+    # 只为勒索文档收集同时持有该文件的进程。此线索不参与落盘释放者归因。
+    _doc_holders = OrderedDict()
+    _doc_lookup = threading.Lock()
 
-    _watch_dirs_lower = [d.lower() for d in _backup_roots]
-
-    def _find_proc_fallback(filepath):
-        dir_match = []
-        try:
-            snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
-            if not snap or snap == INVALID_HANDLE_VALUE:
-                return []
-            pe = _PROCESSENTRY32W()
-            pe.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
-            self_pid = os.getpid()
-            _exempt = {"explorer.exe", "sihost.exe", "taskhostw.exe",
-                       "ctfmon.exe", "dwm.exe", "searchhost.exe",
-                       "textinputhost.exe", "shellexperiencehost.exe",
-                       "startmenuexperiencehost.exe", "runtimebroker.exe",
-                       "applicationframehost.exe", "systemsettings.exe",
-                       "conhost.exe", "fontdrvhost.exe", "dllhost.exe",
-                       "svchost.exe", "spoolsv.exe", "lsass.exe",
-                       "services.exe", "wininit.exe", "csrss.exe",
-                       "smss.exe", "winlogon.exe", "userinit.exe"}
-            file_dir_lower = os.path.dirname(filepath).lower()
-            if k32.Process32FirstW(snap, ctypes.byref(pe)):
-                while True:
-                    pid = pe.th32ProcessID
-                    if pid != self_pid and pid != 0 and pid != 4:
-                        name_lower = pe.szExeFile.lower()
-                        if name_lower not in _exempt and not name_lower.startswith("pedefense") and not name_lower.startswith("sevenend") and name_lower != "pasw.exe":
-                            h = k32.OpenProcess(0x1000 | 0x0400, False, pid)
-                            if h:
-                                buf = ctypes.create_unicode_buffer(260)
-                                size = wintypes.DWORD(260)
-                                if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
-                                    ppath = buf.value
-                                    if ppath and not is_system_path(ppath):
-                                        ppath_lower = ppath.lower()
-                                        if ppath_lower.startswith(file_dir_lower):
-                                            dir_match.append((pid, pe.szExeFile, ppath))
-                                        else:
-                                            for wd in _watch_dirs_lower:
-                                                if ppath_lower.startswith(wd):
-                                                    dir_match.append((pid, pe.szExeFile, ppath))
-                                                    break
-                                k32.CloseHandle(h)
-                    if not k32.Process32NextW(snap, ctypes.byref(pe)):
-                        break
-            k32.CloseHandle(snap)
-        except Exception:
-            pass
-        if dir_match:
-            dir_match.sort(key=lambda x: x[0], reverse=True)
-        return dir_match
-
-    def _try_find_and_store_proc(filepath, sync=False):
-        with state_lock:
-            if state["proc_pid"]:
-                return
-        def _do_find():
-            procs = _find_proc_using_file(filepath)
-            if not procs:
-                procs = _find_proc_fallback(filepath)
-            for pid, pname, ppath in procs:
-                if pid == os.getpid():
-                    continue
-                if ppath and not is_system_path(ppath):
+    def _remember_doc_holder(filepath):
+        if not _doc_lookup.acquire(blocking=False):
+            return
+        def lookup():
+            try:
+                holders = [(pid, name, path, born)
+                           for pid, name, path, born in _find_proc_using_file(filepath)
+                           if path and not is_system_path(path) and not _drv_protected_process(pid, name, path, None)]
+                if len(holders) == 1:
                     with state_lock:
-                        state["proc_name"] = pname
-                        state["proc_pid"] = pid
-                        state["proc_path"] = ppath
-                    return
-        if sync:
-            # 方案1同步即时归因: 事件线程内立即反查(RmGetList), 赶在写入者"改完就跑"
-            # 关句柄之前(异步线程调度延迟几十ms正是错过窗口的根因)。仅批内首个事件
-            # 同步执行(几十ms), 后续事件仍异步, 不阻塞 RDCW 事件消费。
-            _do_find()
-        else:
-            threading.Thread(target=_do_find, daemon=True).start()
+                        _doc_holders[filepath] = (time.monotonic(), holders[0])
+                        _doc_holders.move_to_end(filepath)
+                        if len(_doc_holders) > 256:
+                            _doc_holders.popitem(last=False)
+            finally:
+                _doc_lookup.release()
+        threading.Thread(target=lookup, daemon=True, name='DocumentHolder').start()
 
-    def _suspend_pid(pid):
-        try:
-            h = k32.OpenProcess(0x0800, False, pid)
-            if h:
-                ntdll.NtSuspendProcess(h)
-                k32.CloseHandle(h)
-                return True
-        except Exception:
-            pass
-        return False
+    def _burst_holder(ops):
+        now = time.monotonic()
+        hits = Counter(_doc_holders[p][1] for p in {op.get("path") for op in ops}
+                       if p in _doc_holders and now - _doc_holders[p][0] <= 30)
+        if len(hits) == 1 and next(iter(hits.values())) >= 2:
+            return next(iter(hits))
+        return 0, "", "", 0
 
-    def _resume_pid(pid):
-        try:
-            h = k32.OpenProcess(0x0800, False, pid)
-            if h:
-                ntdll.NtResumeProcess(h)
-                k32.CloseHandle(h)
-        except Exception:
-            pass
+    def _resume_doc_holders():
+        with state_lock:
+            handles = list(state["suspended_pids"].values())
+            state["suspended_pids"].clear()
+        for h in handles:
+            _nt_resume_process(h)
+            _close_process_handle(h)
 
     def _backup_file(filepath):
-        """备份到程序内存(压缩存储): 返回原路径作为键; 文件过大/读取失败返回None。"""
+        # 压缩不持有监控锁。读前和读后验证同一个版本，文件增长也不能越过读取预算。
         try:
-            if not os.path.isfile(filepath):
-                return None
-            fsize = os.path.getsize(filepath)
-            if fsize > _BACKUP_MAX_SIZE:
-                return None
+            before = os.stat(filepath, follow_symlinks=False)
+            if (before.st_size > _BACKUP_MAX_SIZE or not before.st_size or
+                    getattr(before, 'st_file_attributes', 0) & 0x400):
+                return
             with open(filepath, 'rb') as f:
-                blob = zlib.compress(f.read(), 3)
+                data = f.read(before.st_size + 1)
+                after = os.fstat(f.fileno())
+            if (len(data) != before.st_size or after.st_mtime_ns != before.st_mtime_ns
+                    or not os.path.samestat(before, after)):
+                return
+            blob = zlib.compress(data, 3)
             with state_lock:
-                state["backup_mem"][filepath] = (time.time(), blob)
-            return filepath
-        except Exception:
-            return None
+                if state["rollback_active"]:
+                    return
+                mem = state["backup_mem"]
+                old = mem.pop(filepath, None)
+                if old:
+                    state["backup_bytes"] -= len(old[1])
+                mem[filepath] = (time.time(), blob)
+                state["backup_bytes"] += len(blob)
+                while state["backup_bytes"] > _BACKUP_MAX_TOTAL:
+                    _, (_, victim) = mem.popitem(last=False)
+                    state["backup_bytes"] -= len(victim)
+        except OSError:
+            return
 
     _BACKUP_MAX_SIZE = 10 * 1024 * 1024
     _BACKUP_MAX_TOTAL = 200 * 1024 * 1024
@@ -16894,48 +16923,57 @@ def _run_file_monitor_mode():
                           '.pdf', '.jpg', '.jpeg', '.png', '.bmp', '.gif', '.csv',
                           '.rtf', '.odt', '.ods', '.odp', '.md', '.zip', '.rar', '.7z'}
 
-    def _cleanup_old_backups():
-        """内存备份总量超限(压缩字节计费): 按备份时间淘汰最旧, 直到回落到预算内。"""
+    # 初始和周期备份共用一个线程。窗口重置不重新遍历，只补充新文档。
+    _backup_roots = list(dict.fromkeys(os.path.normpath(p) for p in _backup_roots))
+    _backup_prefixes = tuple(os.path.normcase(p).rstrip('\\') + '\\' for p in _backup_roots)
+    _backup_pending = queue.Queue(maxsize=2048)
+
+    def _queue_new_backup(path):
+        if os.path.splitext(path)[1].lower() not in _BACKUP_EXTENSIONS:
+            return
+        norm = os.path.normcase(os.path.normpath(path))
+        if (not norm.startswith(_backup_prefixes) or
+                _BACKUP_SKIP_DIRS.intersection(norm.split('\\')[:-1])):
+            return
         try:
-            with state_lock:
-                mem = state["backup_mem"]
-                total = sum(len(b) for _, b in mem.values())
-                if total <= _BACKUP_MAX_TOTAL:
-                    return
-                for fp, (_ts, b) in sorted(mem.items(), key=lambda kv: kv[1][0]):
-                    if total <= _BACKUP_MAX_TOTAL:
-                        break
-                    mem.pop(fp, None)
-                    total -= len(b)
-        except Exception:
-            pass
+            _backup_pending.put_nowait((time.monotonic(), path))
+        except queue.Full:
+            pass  # 仍由周期遍历覆盖，不阻塞文件监控。
 
     def _backup_dir_files(d):
-        try:
-            for root, dirs, files in os.walk(d):
-                dirs[:] = [x for x in dirs if x.lower() not in _BACKUP_SKIP_DIRS]
-                for item in files:
-                    fp = os.path.join(root, item)
-                    try:
-                        if not os.path.isfile(fp):
-                            continue
-                        ext = os.path.splitext(fp)[1].lower()
-                        if ext not in _BACKUP_EXTENSIONS:
-                            continue
-                        if os.path.getsize(fp) > _BACKUP_MAX_SIZE:
-                            continue
-                    except Exception:
-                        continue
-                    with state_lock:
-                        if fp in state["backup_done"]:
-                            continue
-                        state["backup_done"].add(fp)
-                    bp = _backup_file(fp)
-                    if bp:
-                        with state_lock:
-                            state["backup_map"][fp] = bp
-        except Exception:
-            pass
+        for root, dirs, files in os.walk(d):
+            if stop_flag.is_set():
+                return
+            dirs[:] = [x for x in dirs if x.lower() not in _BACKUP_SKIP_DIRS
+                        and not getattr(os.path, 'isjunction', lambda p: False)(os.path.join(root, x))]
+            for item in files:
+                if stop_flag.is_set():
+                    return
+                if os.path.splitext(item)[1].lower() in _BACKUP_EXTENSIONS:
+                    _backup_file(os.path.join(root, item))
+
+    def _periodic_backup_loop():
+        deadline = 0
+        while not stop_flag.is_set():
+            if time.monotonic() >= deadline:
+                for root in _backup_roots:
+                    if stop_flag.is_set():
+                        return
+                    _backup_dir_files(root)
+                deadline = time.monotonic() + 600
+            try:
+                stamp, path = _backup_pending.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            try:
+                if stop_flag.wait(max(0, stamp + 1 - time.monotonic())):
+                    return
+                with state_lock:
+                    if path in state["backup_mem"] or state["rollback_active"]:
+                        continue  # 保留替换前的副本
+                _backup_file(path)
+            finally:
+                _backup_pending.task_done()
 
     def _try_vss_restore(filepath):
         try:
@@ -17085,8 +17123,7 @@ def _run_file_monitor_mode():
                     state["rollback_active"] = False
                     state["rollback_end_time"] = time.time()
                 try:
-                    _real_stdout.write(json.dumps({"type": "rollback_result", "count": rolled_back, "failed": len(failed_list), "failed_files": failed_list[:10]}, ensure_ascii=False) + "\n")
-                    _real_stdout.flush()
+                    _send_worker_msg({"type": "rollback_result", "count": rolled_back, "failed": len(failed_list), "failed_files": failed_list[:10]})
                 except Exception as e:
                     sys.stderr.write("[rollback] failed to send result: {}\n".format(e))
                     sys.stderr.flush()
@@ -17095,12 +17132,8 @@ def _run_file_monitor_mode():
                     state["rollback_active"] = False
                     state["rollback_end_time"] = time.time()
                     state["rollback_paths"] = set()
-                    for pid in list(state["suspended_pids"]):
-                        _resume_pid(pid)
-                    state["suspended_pids"].clear()
-                    state["proc_pid"] = 0
-                    state["proc_name"] = ""
-                    state["proc_path"] = ""
+                    _doc_holders.clear()
+                _resume_doc_holders()
 
     def _watch_dir(d):
         if d.lower() in trusted_dirs:
@@ -17138,7 +17171,6 @@ def _run_file_monitor_mode():
                 local_files = []
                 rename_old = None
                 batch_created = set()
-                _batch_sync_used = False   # 方案1: 批内首个归因事件同步执行标记
                 while offset < bytes_returned.value:
                     info = ctypes.cast(ctypes.addressof(buf) + offset,
                                        ctypes.POINTER(_FILE_NOTIFY_INFORMATION)).contents
@@ -17170,9 +17202,9 @@ def _run_file_monitor_mode():
                             continue
                         batch_created.add(full)
                         op = {"path": full, "action": "create"}
-                        if _fp_on:
-                            # 新落盘处置: 可执行/脚本转交扫描, 黑DLL立即拦截(全盘, 只管新文件)
-                            _monitor_new_drop(full)
+                        # 新落盘和移入的可执行文件统一排队扫描。
+                        _monitor_new_drop(full)
+                        _queue_new_backup(full)
                     elif action == FILE_ACTION_REMOVED:
                         if not _fp_on:
                             if info.NextEntryOffset == 0:
@@ -17211,19 +17243,17 @@ def _run_file_monitor_mode():
                             offset += info.NextEntryOffset
                             continue
                         op = {"path": full, "action": "rename_new", "old_path": rename_old or ""}
+                        if _ext_sens and not is_system_path(full):
+                            _monitor_new_drop(full)
+                        _queue_new_backup(full)
                         rename_old = None
                     else:
                         op = {"path": full, "action": "unknown"}
                     local_ops.append(op)
                     if len(local_files) < 10:
                         local_files.append(full)
-                    if op["action"] in ("modify", "delete", "create", "create_delete"):
-                        with state_lock:
-                            _skip_proc = state["rollback_active"] or (state["rollback_end_time"] and (time.time() - state["rollback_end_time"]) < 5.0)
-                        if not _skip_proc:
-                            # 方案1: 批内首个归因事件同步执行(即时反查, 抢关句柄窗口), 其余异步
-                            _try_find_and_store_proc(full, sync=(not _batch_sync_used))
-                            _batch_sync_used = True
+                    if op["action"] == "modify" and _counts_toward_burst(full):
+                        _remember_doc_holder(full)
                     if info.NextEntryOffset == 0:
                         break
                     offset += info.NextEntryOffset
@@ -17237,8 +17267,6 @@ def _run_file_monitor_mode():
                 with state_lock:
                     _now_ts = time.time()
                     if state["count"] == 0 and local_ops:
-                        for _wd in _backup_roots:
-                            threading.Thread(target=_backup_dir_files, args=(_wd,), daemon=True).start()
                         state["window_start"] = _now_ts
                     _prev_sig = state.get("_last_op_sig", "")
                     for o in local_ops:
@@ -17251,24 +17279,6 @@ def _run_file_monitor_mode():
                         # 修复x3计数: 一次重命名只记一次(只计 rename_new, rename_old 仅用于配对)
                         if act == "rename_old":
                             continue
-                        # create 已由 ADDED 分支的 _monitor_new_drop 转发；这里只补移入的新 PE。
-                        _raw_drop_path = (o.get("path", "") or "").strip()
-                        if _raw_drop_path and act == "rename_new":
-                            _drop_path = os.path.abspath(_raw_drop_path)
-                            if (not is_system_path(_drop_path) and _drop_path.lower() not in trusted_dirs
-                                    and (_drop_path.lower().endswith('.dll') or
-                                         os.path.splitext(_drop_path)[1].lower() in _DROP_SCAN_EXTS)):
-                                try:
-                                    with open(_drop_path, 'rb') as _pe_file:
-                                        _header = _pe_file.read(0x40)
-                                    if len(_header) >= 0x40 and _header[:2] == b'MZ':
-                                        _pe_off = int.from_bytes(_header[0x3c:0x40], 'little')
-                                        if 0 <= _pe_off <= 128 * 1024 * 1024:
-                                            _pe_file.seek(_pe_off)
-                                            if _pe_file.read(4) == b'PE\0\0':
-                                                _send_worker_msg({"type": "drop_scan", "path": _drop_path})
-                                except (OSError, ValueError):
-                                    pass
                         state["count"] += 1
                         if act == "create":
                             state["creates"] += 1
@@ -17366,27 +17376,7 @@ def _run_file_monitor_mode():
             except Exception:
                 pass
 
-    _cleanup_old_backups()
-
-    # 初始备份与周期备份一致, 只限用户文档目录(_backup_roots) —— 与上方注释声明相符。
-    # 修复: 此前误用 watch_dirs(全部固定盘符), 启动即对每个盘 os.walk, 把各盘
-    # .doc/.pdf/.zip 等文件全部读入压缩进 backup_mem(首次I/O持续数十秒到数分钟,
-    # 内存峰值可达数百MB), 与"备份范围限用户文档目录(全盘备份会拖垮性能)"相矛盾。
-    # 全盘只保留 _watch_dir 的监控线程(见下方), 备份不再全盘铺开。
-    for _d in _backup_roots:
-        threading.Thread(target=_backup_dir_files, args=(_d,), daemon=True).start()
-
-    def _periodic_backup_loop():
-        while not stop_flag.is_set():
-            time.sleep(600)
-            _cleanup_old_backups()
-            with state_lock:
-                state["backup_done"] = set()
-                state["backup_refresh_time"] = time.time()
-            for _d in _backup_roots:
-                threading.Thread(target=_backup_dir_files, args=(_d,), daemon=True).start()
-
-    threading.Thread(target=_periodic_backup_loop, daemon=True).start()
+    threading.Thread(target=_periodic_backup_loop, daemon=True, name="DocumentBackup").start()
 
     for _d in watch_dirs:
         _t = threading.Thread(target=_watch_dir, args=(_d,), daemon=True)
@@ -17433,7 +17423,6 @@ def _run_file_monitor_mode():
                 state["ransom_ops"] = [e for e in state["ransom_ops"] if e.get("ts", 0.0) >= now - 30.0]
                 _ransom_block = bool(_burst_active and len(state["ransom_times"]) >= _block_threshold)
                 if os.environ.get("_SEP_DBG"):
-                    from collections import Counter
                     _led_top = Counter((os.path.splitext(e.get("path", ""))[1].lower() or "<noext>")
                                        for e in state["ransom_ops"]).most_common(5)
                     _led_dirs = Counter(os.path.dirname(e.get("path", "")).lower()[:60]
@@ -17445,9 +17434,7 @@ def _run_file_monitor_mode():
                 if _ransom_block or (_rate_ok and not _keep_accum):
                     ops_snapshot = list(state["ops"][:200])
                     files_snapshot = list(state["files"][:5])
-                    proc_name = state["proc_name"]
-                    proc_pid = state["proc_pid"]
-                    proc_path = state["proc_path"]
+                    proc_pid, proc_name, proc_path, proc_born = 0, "", "", 0
                     _is_burst = _burst_active
                     # 拦截判定 = 突发进行中 && 勒索目标类操作台账(30s) >= 拦截阈值。
                     # 仅计分快照(len(ops_snapshot)>=20)与拦截彻底解耦: 快照内容里
@@ -17456,6 +17443,8 @@ def _run_file_monitor_mode():
                     if _ransom_block:
                         # 拦截: 告警 ops 换成台账内容, 回滚目标即真实被加密文件
                         ops_snapshot = list(state["ransom_ops"])
+                        proc_pid, proc_name, proc_path, proc_born = _burst_holder(ops_snapshot)
+                        _doc_holders.clear()
                         files_snapshot = [p for p in dict.fromkeys(
                             e.get("path", "") for e in ops_snapshot) if p][:5]
                         state["ransom_ops"] = []
@@ -17529,30 +17518,10 @@ def _run_file_monitor_mode():
                 continue
             # 仅计分路径: 不挂起进程、不做回退定位(避免对正常批量写盘程序造成任何干扰)
             if (not _score_only) and proc_pid and not already_suspended:
-                _suspend_pid(proc_pid)
-                with state_lock:
-                    state["suspended_pids"].add(proc_pid)
-            if (not _score_only) and not proc_pid:
-                for fp in files_snapshot:
-                    procs = _find_proc_using_file(fp)
-                    if not procs:
-                        procs = _find_proc_fallback(fp)
-                    for pid, pname, ppath in procs:
-                        if pid == os.getpid():
-                            continue
-                        if ppath and not is_system_path(ppath):
-                            _suspend_pid(pid)
-                            proc_pid = pid
-                            proc_name = pname
-                            proc_path = ppath
-                            with state_lock:
-                                state["suspended_pids"].add(pid)
-                                state["proc_name"] = pname
-                                state["proc_pid"] = pid
-                                state["proc_path"] = ppath
-                            break
-                    if proc_pid:
-                        break
+                handle = _suspend_process_for_scan(proc_pid, proc_born)
+                if handle:
+                    with state_lock:
+                        state["suspended_pids"][proc_pid] = handle
             alert = {
                 "type": "file_op_alert",
                 "count": len(ops_snapshot),
@@ -17564,14 +17533,13 @@ def _run_file_monitor_mode():
                 "ops": ops_snapshot,
                 "proc_name": proc_name,
                 "proc_pid": proc_pid,
+                "proc_born": proc_born,
                 "proc_path": proc_path,
                 "ransomware": bool(_is_burst and not _score_only),
                 "score_only": _score_only,
             }
             try:
-                msg = json.dumps(alert, ensure_ascii=False)
-                _real_stdout.write(msg + "\n")
-                _real_stdout.flush()
+                _send_worker_msg(alert)
                 if _is_burst and not _score_only:
                     sys.stderr.write("[file-monitor] RANSOMWARE ALERT: rapid modify burst, count={} proc={}\n".format(len(ops_snapshot), proc_name))
                 elif _score_only:
@@ -17593,6 +17561,7 @@ def _run_file_monitor_mode():
                 state["ops"] = []
                 state["window_start"] = now
         time.sleep(0.2)
+    _resume_doc_holders()
 
 
 
@@ -17735,7 +17704,9 @@ class _SevenAgentHost:
                     return
                 try:
                     msg = json.loads(raw)
-                    if isinstance(msg, dict) and msg.get('type') == 'image.v1':
+                    if isinstance(msg, dict) and msg.get('type') == 'file_created.v1':
+                        _note_drop_create(msg)
+                    elif isinstance(msg, dict) and msg.get('type') == 'image.v1':
                         self._image_result(msg)
                     else:
                         self._silvox_result(msg)
@@ -17870,6 +17841,7 @@ class _SevenAgentHost:
         env['SEVEN_PARENT_PID'] = str(os.getpid())
         env['SEVEN_AGENT_RULES'] = rules
         env['SEVEN_IMAGE_PIPE'] = '1'
+        env['SEVEN_DROP_PIPE'] = '1'
         env['SEVEN_SILVOX_SNAPSHOTS'] = '1'
         if _IMAGE_POLICY.warning:
             _log('[SevenAgent] ' + _IMAGE_POLICY.warning)
@@ -18090,7 +18062,12 @@ class _SevenAgentHost:
         (Elastic rules lost their EQL parent-process conditions on migration, so their
         hits alone must not kill normal processes; only native rules grant kill rights)."""
         try:
-            key = str(m.get('chain_key', '')) or self._chain_key(str(m.get('module', '')) or '<none>')
+            image_path = str(m.get('module') or '').strip()
+            pid = int(m.get('pid') or 0)
+            if (not image_path or image_path.casefold() in ('<unknown>', '<unknow>', '<none>')
+                    or (pid and not 4 < pid < 0xffffffff)):
+                return None
+            key = str(m.get('chain_key', '')) or self._chain_key(image_path)
             rid = str(m.get('rule', ''))
             weak_family = rid.startswith('Agent.Elastic.') or rid.startswith('Agent.Hook.')
             fire, last_pid, image = False, 0, ''
@@ -18115,7 +18092,7 @@ class _SevenAgentHost:
                     for k in list(self._pending)[:64]:
                         self._pending.pop(k, None)
                 # 观察累计分 >= 50 且已拿到有效 PID 且链上有原生强规则命中 -> 一次整链终止
-                if (not defer and e['sum'] >= self.PEND_SCORE_TH
+                if (pid and not defer and e['sum'] >= self.PEND_SCORE_TH
                         and e['last_pid'] > 0 and not e['fired']
                         and e.get('killable', True)):
                     e['fired'] = True
@@ -18176,9 +18153,14 @@ class _SevenAgentHost:
             pids = []
             for t in (chain or []):
                 try:
-                    pids.append(int(t[1]))
+                    stopped = int(t[1])
+                    if 4 < stopped < 0xffffffff:
+                        pids.append(stopped)
                 except Exception:
                     pass
+            if not pids:
+                _log('[SevenAgent][NO-STOP] {} PID={} no confirmed termination'.format(reason, pid))
+                return []
             text = ','.join(str(x) for x in pids)
             _log('[SevenAgent][BLOCK] {} PID={} terminated_pids=[{}] chain={}'.format(
                 reason, pid, text, len(chain or [])))
@@ -18198,6 +18180,8 @@ class _SevenAgentHost:
         """SevenAgent channel exception: does NOT consult DefenseMode, kills the whole chain.
         白规则收口: 本体/祖先命中 agent_rules.json exemptions 时不终止(仅放行声明软件)。
         force=True: 恶意级(>=100)单条判定——白名单不覆盖, 照常终止(防冒名/被劫持)。"""
+        if not 4 < int(pid or 0) < 0xffffffff or not path:
+            return []
         try:
             if not force and self._agent_pid_exempt(int(pid or 0), path or ''):
                 _log('[SevenAgent][EXEMPT] skip terminate PID={} path={}'.format(pid, path))
@@ -18208,6 +18192,12 @@ class _SevenAgentHost:
         if not rm:
             return []
         try:
+            # PendingChain carries a PID and image, but no birth time. Bind the
+            # action to the current instance before passing it to the chain worker.
+            if expected is None:
+                expected = self._silvox_identity(pid)
+                if not expected or expected[2] != ntpath.normcase(path):
+                    return []
             return rm._terminate_chain(int(pid), os.path.basename(path or '') or 'unknown',
                                        path or '', full=True, expected=expected)
         except Exception as e:
@@ -18395,6 +18385,15 @@ class _SevenAgentHost:
                         _g_agent_events_total[0] += _cnt
                         _g_agent_rel_total[0] += _cnt
                 return
+            # Startup snapshots may emit DWORD(-1) with pid_unknown=0.
+            # Keep their evidence without inventing a process or a shared pending chain.
+            placeholder = module.strip().casefold() in ('<unknown>', '<unknow>', '<none>')
+            invalid_pid = pid != 0 and not 4 < pid < 0xffffffff
+            if invalid_pid or placeholder or m.get('pid_unknown') in (1, '1'):
+                pid = 0
+                m['pid'] = 0
+            if placeholder:
+                module = ''
             # SevenAgent ETA 事件流: 每条 agent 消息入列(report/observe 面), 终止面由 _agent_finish 记
             # 2026-12-01 用户要求: SevenAgent 的日志全部算事件(含 Agent.Elastic.*/Agent.Hook.* 弱信号,
             # 撤销 2026-11-27 的事件流静默) —— 通知/日志的静默语义保持不变, 只放开事件流入列。
@@ -18412,6 +18411,8 @@ class _SevenAgentHost:
                                     ' · cmd ' + str(m.get('cmd', ''))[:120] if m.get('cmd') else '',
                                     int(m.get('score', 0) or 0)),
                                 pid=pid, score=int(m.get('score', 0) or 0), module=module)
+            if invalid_pid or placeholder or (family == 'PendingChain' and not module.strip()):
+                return
             # 最小化串联: agent 事件(PID 已知)同时进行为树与 EDR 事件账本(0 分观察),
             # 与主防已有链共享同一棵树; 终止/溯源绘制时按 PID 就能带出对应行为与操作。
             if pid > 0:
@@ -18440,13 +18441,14 @@ class _SevenAgentHost:
                 if str(m.get('action', 'report')) == 'terminate' and self._link_pending(
                         str(m.get('chain_key', '')), pid, module):
                     _ch = self._agent_terminate(pid, module, force=int(m.get('score', 0) or 0) >= 100)
-                    self._agent_finish(pid, module, 'Agent.Chain.' + rule, _ch)
+                    if not self._agent_finish(pid, module, 'Agent.Chain.' + rule, _ch):
+                        return
                     _log('[SevenAgent][CHAIN][BLOCK] key={} PID={} chain={}'.format(
                         m.get('chain_key', ''), pid, len(_ch)))
                     _record_interception('主防-Agent', os.path.basename(module) or 'unknown', module,
                                          threat_type=str(m.get('behavior', 'PendingChain')),
                                          confidence=90, engine='SevenAgent-ETW',
-                                         action='terminated' if _ch else 'reported',
+                                         action='terminated',
                                          extra='rule={} linked={} PID:{}'.format(
                                              rule, m.get('linked', 0), pid))
                 return
